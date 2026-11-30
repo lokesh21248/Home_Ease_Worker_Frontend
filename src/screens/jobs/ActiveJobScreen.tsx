@@ -25,7 +25,6 @@ import { PremiumCard } from '../../components/PremiumCard';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { SecondaryButton } from '../../components/SecondaryButton';
 import { EmptyState } from '../../components/EmptyState';
-import { JobTimeline } from '../../components/JobTimeline';
 import { LocationCard } from '../../components/LocationCard';
 import { useApp } from '../../state/AppContext';
 import { openTurnByTurnNavigation } from '../../utils/navigationHelper';
@@ -42,6 +41,16 @@ const STATUS_STEPS: { key: JobStatus; label: string; icon: keyof typeof Ionicons
   { key: 'started', label: 'In Progress', icon: 'timer-outline' },
   { key: 'completed', label: 'Completed', icon: 'shield-checkmark-outline' },
 ];
+
+const NEXT_STEP: Record<JobStatus, { title: string; description: string }> = {
+  requested: { title: 'Review your booking', description: 'Check the job details before continuing.' },
+  accepted: { title: 'Start travelling', description: 'Tap the button below when you are ready to travel to the customer.' },
+  travelling: { title: 'Travel to the customer', description: 'Use navigation to reach the address. Tap Arrived only when you reach the customer.' },
+  arrived: { title: 'Verify the customer PIN', description: 'Ask the customer for the 4-digit PIN shown on their app. Verification starts the service.' },
+  started: { title: 'Complete the service', description: 'Finish the work, then submit the required completion details and proofs.' },
+  completed: { title: 'Service completed', description: 'You have finished this booking.' },
+  cancelled: { title: 'Booking cancelled', description: 'This booking is no longer active.' },
+};
 
 export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
   const initialJob = route.params?.job;
@@ -73,8 +82,8 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const [isStartingTravel, setIsStartingTravel] = useState(false);
   const [isArriving, setIsArriving] = useState(false);
-  const [isCashCollectedMarked, setIsCashCollectedMarked] = useState<boolean>(false);
-  const [showQrModal, setShowQrModal] = useState<boolean>(false);
+  const [showMoreDetails, setShowMoreDetails] = useState(false);
+  const [isPinVerifying, setIsPinVerifying] = useState(false);
 
   const basePrice = currentJob?.price || 0;
   const extraAddOnsTotal = (currentJob?.subServices || []).reduce(
@@ -85,13 +94,6 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
     currentJob?.totalAmount && currentJob.totalAmount > basePrice
       ? currentJob.totalAmount
       : basePrice + extraAddOnsTotal;
-  const isOnlinePrepaid =
-    currentJob?.paymentMode === 'Online Pre-paid' && extraAddOnsTotal === 0;
-  const paymentRemaining = isOnlinePrepaid
-    ? 0
-    : currentJob?.paymentMode === 'Online Pre-paid'
-    ? extraAddOnsTotal
-    : totalBillAmount;
 
   const handleStartTravelling = async () => {
     if (isStartingTravel) return;
@@ -147,15 +149,15 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
   // Extra Sub-Service Upsell Modal
   const [isUpsellModalOpen, setIsUpsellModalOpen] = useState<boolean>(false);
   const [selectedSubServiceId, setSelectedSubServiceId] = useState<string>(
-    'aa6fa960-d2fd-4cd6-8ed1-730d1e1a1cf0'
+    ''
   );
   const [upsellQuantity, setUpsellQuantity] = useState<number>(1);
 
   // Service checklist items
   const [checklist, setChecklist] = useState([
-    { id: 1, title: 'Identity & Safety Verification', done: true },
-    { id: 2, title: 'Pre-service Inspection & Photo capture', done: true },
-    { id: 3, title: 'Deep Service Execution & Treatment', done: currentJob?.status === 'started' },
+    { id: 1, title: 'Identity & Safety Verification', done: false },
+    { id: 2, title: 'Pre-service Inspection & Photo capture', done: false },
+    { id: 3, title: 'Deep Service Execution & Treatment', done: false },
     { id: 4, title: 'Post-service Area Cleanup & Polish', done: false },
     { id: 5, title: 'Customer Satisfaction Review & Sign-off', done: false },
   ]);
@@ -194,36 +196,44 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const handleVerifyPinSubmit = async () => {
+    if (isPinVerifying) return;
     const fullPin = pinDigits.join('').trim();
-    if (fullPin.length !== 4) {
-      setPinError('Please enter the full 4-digit security PIN.');
+    if (!/^\\d{4}$/.test(fullPin)) {
+      setPinError('Enter the 4-digit PIN from the customer.');
       return;
     }
-
     setPinError('');
-
-    const activeBookingId = resolveBookingUuid(
-      (route.params as any)?.bookingId,
-      (route.params as any)?.booking?.bookingId,
-      (route.params as any)?.booking?.id,
-      currentJob?.bookingId,
-      currentJob?.id
-    );
-
-    const res = await verifyJobPin(activeBookingId, fullPin);
-    if (res.success) {
-      setIsTimerRunning(true);
-      setIsPinModalOpen(false);
-      Alert.alert('Job Started', res.message || 'Job started successfully!');
-    } else {
-      setPinError(res.message);
-      if (res.errorCode !== 'INVALID_PIN') {
-        Alert.alert('Notice', res.message);
+    setIsPinVerifying(true);
+    try {
+      const activeBookingId = resolveBookingUuid(
+        (route.params as any)?.bookingId,
+        (route.params as any)?.booking?.bookingId,
+        (route.params as any)?.booking?.id,
+        currentJob?.bookingId,
+        currentJob?.id
+      );
+      const res = await verifyJobPin(activeBookingId, fullPin);
+      if (res.success) {
+        setIsTimerRunning(true);
+        setIsPinModalOpen(false);
+        setPinDigits(['', '', '', '']);
+        Alert.alert('Service started', res.message || 'PIN verified. You can begin the service.');
+      } else {
+        setPinError(res.message || 'Incorrect PIN. Ask the customer to confirm the code.');
+        if (res.errorCode !== 'INVALID_PIN') Alert.alert('Unable to verify PIN', res.message);
       }
+    } catch (error: any) {
+      setPinError(error?.message || 'Unable to verify PIN. Check your connection.');
+    } finally {
+      setIsPinVerifying(false);
     }
   };
 
   const handleConfirmUpsell = async () => {
+    if (!selectedSubServiceId) {
+      Alert.alert('Choose a service', 'Select an extra service before adding it.');
+      return;
+    }
     const bookingId = resolveBookingUuid(currentJob?.bookingId, currentJob?.id);
     const res = await addSubServiceToJob(bookingId, selectedSubServiceId, upsellQuantity);
     if (res.success) {
@@ -289,430 +299,236 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Top Header */}
       <CustomHeader
-        title={`Active Job #${currentJob.jobId}`}
+        title="Current booking"
         subtitle={currentJob.serviceName}
         showBack
         onBack={() => navigation.navigate('MainTabs', { screen: 'HomeTab' })}
-        rightAction={
-          <TouchableOpacity
-            style={styles.cancelJobHeaderBtn}
-            onPress={handleCancelOrReleaseJob}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="close-circle-outline" size={16} color={colors.danger} />
-            <Text style={styles.cancelJobHeaderText}>Release</Text>
-          </TouchableOpacity>
-        }
       />
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Progression Stepper */}
-        <JobTimeline
-          currentStatus={currentJob.status}
-          style={{ marginBottom: spacing.md }}
-        />
-
-        {/* Live Stopwatch Card */}
-        <PremiumCard style={styles.timerCard}>
-          <View style={styles.timerHeaderRow}>
-            <View style={styles.timerPill}>
-              <View
-                style={[
-                  styles.recordingPulse,
-                  currentJob.status === 'started' && styles.pulseActive,
-                ]}
+      <ScrollView contentContainerStyle={styles.focusScroll} showsVerticalScrollIndicator={false}>
+        {/* Each server-confirmed booking stage has one clear next action. */}
+        <View style={styles.stageHero}>
+          <View style={styles.stageMeta}>
+            <Text style={styles.stageCounter}>
+              {currentStepIdx < 0 ? 'Booking details' : `STEP ${currentStepIdx + 1} OF ${STATUS_STEPS.length}`}
+            </Text>
+            <View style={styles.stageStatusChip}>
+              <Ionicons
+                name={STATUS_STEPS[Math.max(0, currentStepIdx)]?.icon || 'information-circle-outline'}
+                size={15}
+                color={colors.primary}
               />
-              <Text style={styles.timerPillText}>
-                {currentJob.status === 'started' ? 'LIVE ON SITE' : 'STANDBY'}
+              <Text style={styles.stageStatusText}>
+                {STATUS_STEPS[Math.max(0, currentStepIdx)]?.label || currentJob.status}
               </Text>
             </View>
-            <Text style={styles.estDuration}>Est: {currentJob.estimatedDuration}</Text>
           </View>
-
-          <View style={styles.timerDisplay}>
-            <Text style={styles.timerDigits}>{formatTimer(secondsElapsed)}</Text>
-            <Text style={styles.timerUnit}>Elapsed Working Time</Text>
-          </View>
-
-          <View style={styles.timelineDetailsRow}>
-            <View style={styles.timelineCol}>
-              <Text style={styles.timelineLbl}>Accepted</Text>
-              <Text style={styles.timelineVal}>{currentJob.timeline.acceptedAt || '09:15 AM'}</Text>
+          <Text style={styles.stageTitle}>{NEXT_STEP[currentJob.status].title}</Text>
+          <Text style={styles.stageDescription}>{NEXT_STEP[currentJob.status].description}</Text>
+          {currentJob.status === 'travelling' ? (
+            <TouchableOpacity
+              style={styles.mapLink}
+              onPress={() => navigation.navigate('NavigationTracking', { job: currentJob })}
+              accessibilityRole="button"
+              accessibilityLabel="Open live navigation map"
+            >
+              <Ionicons name="map-outline" size={19} color={colors.primary} />
+              <Text style={styles.mapLinkText}>Open live navigation</Text>
+              <Ionicons name="chevron-forward" size={17} color={colors.primary} />
+            </TouchableOpacity>
+          ) : null}
+          {currentJob.status === 'started' && isTimerRunning ? (
+            <View style={styles.workTimerRow}>
+              <Ionicons name="timer-outline" size={18} color={colors.primary} />
+              <Text style={styles.workTimerText}>{formatTimer(secondsElapsed)} on this screen</Text>
             </View>
-            <View style={styles.timelineDivider} />
-            <View style={styles.timelineCol}>
-              <Text style={styles.timelineLbl}>Arrived</Text>
-              <Text style={styles.timelineVal}>{currentJob.timeline.arrivedAt || '09:50 AM'}</Text>
-            </View>
-            <View style={styles.timelineDivider} />
-            <View style={styles.timelineCol}>
-              <Text style={styles.timelineLbl}>Started</Text>
-              <Text style={styles.timelineVal}>{currentJob.timeline.startedAt || '10:05 AM'}</Text>
-            </View>
-          </View>
-        </PremiumCard>
+          ) : null}
+        </View>
 
-        {/* Customer Details Card */}
-        <PremiumCard style={styles.card}>
-          <View style={styles.customerRow}>
-            <Image
-              source={{
-                uri:
-                  currentJob.customer.avatar ||
-                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200',
-              }}
-              style={styles.avatar}
-            />
-            <View style={styles.customerMeta}>
-              <Text style={styles.customerName}>{currentJob.customer.name}</Text>
-              <Text style={styles.customerPhone}>{currentJob.customer.phone}</Text>
-              <Text style={styles.orderMetaText}>
-                Order #{currentJob.jobId} • {currentJob.bookingType || 'Instant'}
-              </Text>
-            </View>
-
-            <View style={styles.actionButtonsRow}>
-              <TouchableOpacity
-                style={styles.sosCircle}
-                activeOpacity={0.8}
-                onPress={() => {
-                  Alert.alert(
-                    'EMERGENCY SOS',
-                    'Do you need immediate emergency assistance? This will connect you to Emergency Helpline (112) and alert HomeEase Dispatch Operations.',
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Call 112 (Emergency)',
-                        style: 'destructive',
-                        onPress: () => Linking.openURL('tel:112'),
-                      },
-                      {
-                        text: 'Alert HomeEase Ops',
-                        onPress: () => Alert.alert('SOS Dispatched', 'HomeEase Operations & Safety Team have been notified of your live location.'),
-                      },
-                    ]
-                  );
-                }}
-              >
-                <Ionicons name="warning" size={18} color="#FFFFFF" />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.callCircle}
-                activeOpacity={0.8}
-                onPress={() => {
-                  if (currentJob.customer.phone) {
-                    Linking.openURL(`tel:${currentJob.customer.phone}`);
-                  } else {
-                    Alert.alert('Calling Customer', `Dialing ${currentJob.customer.phone}`);
-                  }
-                }}
-              >
-                <Ionicons name="call" size={18} color={colors.primary} />
-              </TouchableOpacity>
+        {/* Keep only the customer and destination information needed on a visit. */}
+        <View style={styles.customerCard}>
+          <View style={styles.customerIdentity}>
+            {currentJob.customer.avatar ? (
+              <Image source={{ uri: currentJob.customer.avatar }} style={styles.avatar} />
+            ) : (
+              <View style={styles.avatarInitials}>
+                <Ionicons name="person-outline" size={22} color={colors.primary} />
+              </View>
+            )}
+            <View style={styles.customerInfo}>
+              <Text style={styles.customerLabel}>CUSTOMER</Text>
+              <Text style={styles.customerName}>{currentJob.customer.name || 'Customer'}</Text>
+              <Text style={styles.orderMetaText}>Booking {currentJob.jobId} · {currentJob.bookingType || 'Service'}</Text>
             </View>
           </View>
-        </PremiumCard>
-
-        {/* Customer Destination Card */}
+        </View>
         <LocationCard
           address={currentJob.location.address}
           pincode={currentJob.location.pincode}
           distanceKm={currentJob.location.distanceKm}
           etaMinutes={currentJob.estimatedArrivalMinutes}
           customerPhone={currentJob.customer.phone}
-          onNavigate={() =>
-            openTurnByTurnNavigation({
-              latitude: currentJob.location.latitude,
-              longitude: currentJob.location.longitude,
-              label: `${currentJob.customer.name} - ${currentJob.serviceName}`,
-              address: currentJob.location.address,
-            })
-          }
-          onCall={() => Linking.openURL(`tel:${currentJob.customer.phone}`).catch(() => Alert.alert('Call', `Customer phone: ${currentJob.customer.phone}`))}
-          style={{ marginBottom: spacing.md }}
+          onNavigate={() => openTurnByTurnNavigation({
+            latitude: currentJob.location.latitude,
+            longitude: currentJob.location.longitude,
+            label: `${currentJob.customer.name} - ${currentJob.serviceName}`,
+            address: currentJob.location.address,
+          })}
+          onCall={currentJob.customer.phone
+            ? () => Linking.openURL(`tel:${currentJob.customer.phone}`)
+                .catch(() => Alert.alert('Unable to call', 'Please try again.'))
+            : undefined}
+          style={styles.destinationCard}
         />
 
-        {/* Pronto-Style Payment Remaining / Collection Card */}
-        <PremiumCard style={styles.paymentCard}>
-          <View style={styles.paymentCardHeader}>
-            <View style={styles.paymentBadgeRow}>
-              <View
-                style={[
-                  styles.paymentStatusBadge,
-                  paymentRemaining === 0 || isCashCollectedMarked
-                    ? styles.badgePaid
-                    : styles.badgePending,
-                ]}
-              >
-                <Ionicons
-                  name={
-                    paymentRemaining === 0 || isCashCollectedMarked
-                      ? 'checkmark-circle'
-                      : 'cash-outline'
-                  }
-                  size={14}
-                  color={
-                    paymentRemaining === 0 || isCashCollectedMarked
-                      ? '#16A34A'
-                      : '#D97706'
-                  }
-                />
-                <Text
-                  style={[
-                    styles.paymentStatusBadgeText,
-                    paymentRemaining === 0 || isCashCollectedMarked
-                      ? styles.textPaid
-                      : styles.textPending,
-                  ]}
-                >
-                  {paymentRemaining === 0 || isCashCollectedMarked
-                    ? 'PAYMENT SETTLED'
-                    : 'PAYMENT DUE AT DOORSTEP'}
-                </Text>
-              </View>
-              <Text style={styles.paymentModeText}>
-                {currentJob.paymentMode || 'Cash on Delivery'}
-              </Text>
-            </View>
-
-            <View style={styles.amountDisplayRow}>
-              <View>
-                <Text style={styles.amountLabel}>
-                  {paymentRemaining === 0 || isCashCollectedMarked
-                    ? 'Total Order Value'
-                    : 'Remaining Amount to Collect'}
-                </Text>
-                <Text style={styles.amountValue}>
-                  ₹
-                  {paymentRemaining === 0
-                    ? totalBillAmount
-                    : isCashCollectedMarked
-                    ? 0
-                    : paymentRemaining}
-                </Text>
-              </View>
-              {paymentRemaining > 0 && !isCashCollectedMarked && (
-                <TouchableOpacity
-                  style={styles.qrCodeBtn}
-                  onPress={() => setShowQrModal(true)}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="qr-code-outline" size={16} color={colors.primary} />
-                  <Text style={styles.qrBtnText}>Show UPI QR</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+        {/* Extra information is intentionally below the booking action. */}
+        <TouchableOpacity
+          style={styles.detailsToggle}
+          onPress={() => setShowMoreDetails((prev) => !prev)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showMoreDetails }}
+          accessibilityLabel={showMoreDetails ? 'Hide booking details' : 'Show booking details'}
+        >
+          <View style={styles.detailsToggleLeft}>
+            <Ionicons name="document-text-outline" size={20} color={colors.primary} />
+            <Text style={styles.detailsToggleText}>Booking details and checklist</Text>
           </View>
+          <Ionicons name={showMoreDetails ? 'chevron-up' : 'chevron-down'} size={20} color={colors.textSecondary} />
+        </TouchableOpacity>
 
-          {/* Breakdown details */}
-          <View style={styles.breakdownContainer}>
-            <View style={styles.breakdownRow}>
-              <Text style={styles.breakdownLbl}>
-                Base Service Fare ({currentJob.serviceName})
-              </Text>
-              <Text style={styles.breakdownVal}>₹{basePrice}</Text>
-            </View>
-            {extraAddOnsTotal > 0 && (
-              <View style={styles.breakdownRow}>
-                <Text style={styles.breakdownLbl}>
-                  Added Extras / Sub-Services ({currentJob.subServices?.length} items)
-                </Text>
-                <Text style={[styles.breakdownVal, { color: colors.primary }]}>
-                  +₹{extraAddOnsTotal}
-                </Text>
+        {showMoreDetails ? (
+          <View style={styles.secondaryDetails}>
+            <PremiumCard style={styles.detailsCard}>
+              <Text style={styles.detailsTitle}>Service and billing information</Text>
+              <View style={styles.detailLine}>
+                <Text style={styles.detailLabel}>Service</Text>
+                <Text style={styles.detailValue}>{currentJob.serviceName}</Text>
               </View>
-            )}
-            <View style={styles.breakdownDivider} />
-            <View style={styles.breakdownRow}>
-              <Text style={styles.breakdownTotalLbl}>Total Customer Bill</Text>
-              <Text style={styles.breakdownTotalVal}>₹{totalBillAmount}</Text>
-            </View>
-          </View>
-
-          {/* Quick Cash Collected Toggle */}
-          {paymentRemaining > 0 && (
-            <TouchableOpacity
-              style={[
-                styles.collectConfirmToggle,
-                isCashCollectedMarked && styles.collectConfirmToggleActive,
-              ]}
-              onPress={() => setIsCashCollectedMarked(!isCashCollectedMarked)}
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name={isCashCollectedMarked ? 'checkbox' : 'square-outline'}
-                size={20}
-                color={isCashCollectedMarked ? '#16A34A' : colors.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.collectConfirmText,
-                  isCashCollectedMarked && styles.collectConfirmTextActive,
-                ]}
-              >
-                {isCashCollectedMarked
-                  ? `✓ ₹${paymentRemaining} Collected from Customer`
-                  : `Mark ₹${paymentRemaining} Received via Cash/UPI`}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </PremiumCard>
-
-        {/* Service Standard Checklist */}
-        <PremiumCard style={styles.card}>
-          <View style={styles.checklistHeaderRow}>
-            <Text style={styles.cardTitle}>Service SOP Checklist</Text>
-            <View style={styles.completedCountPill}>
-              <Text style={styles.completedCountText}>
-                {checklist.filter((i) => i.done).length}/{checklist.length} Done
-              </Text>
-            </View>
-          </View>
-          <Text style={styles.checklistSub}>
-            Complete each step to maintain 5-star partner compliance:
-          </Text>
-
-          {checklist.map((item) => (
-            <TouchableOpacity
-              key={item.id}
-              style={styles.checklistItem}
-              activeOpacity={0.7}
-              onPress={() => toggleChecklistItem(item.id)}
-            >
-              <View style={[styles.checkbox, item.done && styles.checkboxDone]}>
-                {item.done && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
+              <View style={styles.detailLine}>
+                <Text style={styles.detailLabel}>Total shown on booking</Text>
+                <Text style={styles.detailValue}>₹{totalBillAmount}</Text>
               </View>
-              <Text
-                style={[
-                  styles.checklistText,
-                  item.done && styles.checklistTextDone,
-                ]}
-              >
-                {item.title}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </PremiumCard>
-
-        {/* Added Extra Sub-Services (Upsells) Card */}
-        {currentJob.subServices && currentJob.subServices.length > 0 && (
-          <PremiumCard style={styles.card}>
-            <View style={styles.checklistHeaderRow}>
-              <Text style={styles.cardTitle}>On-Site Added Add-ons</Text>
-              <View style={styles.badgePill}>
-                <Text style={styles.badgePillText}>Add-on Active</Text>
+              <View style={styles.detailLine}>
+                <Text style={styles.detailLabel}>Payment method</Text>
+                <Text style={styles.detailValue}>{currentJob.paymentMode || 'Not provided'}</Text>
               </View>
-            </View>
-            {currentJob.subServices.map((sub, idx) => (
-              <View key={idx} style={styles.extraServiceItem}>
-                <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
-                <View style={{ flex: 1, marginLeft: spacing.sm }}>
-                  <Text style={styles.extraServiceName}>{sub.name}</Text>
-                  <Text style={styles.extraServiceQty}>Qty: {sub.quantity} × ₹{sub.price}</Text>
+              <Text style={styles.paymentNotice}>
+                Payment is verified separately. Completing a service does not confirm a payment.
+              </Text>
+            </PremiumCard>
+
+            {currentJob.status === 'started' ? (
+              <PremiumCard style={styles.detailsCard}>
+                <View style={styles.checklistHeaderRow}>
+                  <Text style={styles.detailsTitle}>Personal service checklist</Text>
+                  <Text style={styles.checklistCount}>{checklist.filter((item) => item.done).length}/{checklist.length}</Text>
                 </View>
-                <Text style={styles.extraServiceAmount}>+₹{sub.quantity * sub.price}</Text>
-              </View>
-            ))}
-          </PremiumCard>
-        )}
+                <Text style={styles.checklistExplanation}>For your reference on this screen. This does not submit proof to the backend.</Text>
+                {checklist.map((item) => (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={styles.checklistItem}
+                    onPress={() => toggleChecklistItem(item.id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: item.done }}
+                  >
+                    <Ionicons name={item.done ? 'checkbox' : 'square-outline'} size={22} color={colors.primary} />
+                    <Text style={styles.checklistLineText}>{item.title}</Text>
+                  </TouchableOpacity>
+                ))}
+              </PremiumCard>
+            ) : null}
 
-        {/* Upsell Trigger Card when in progress */}
-        {currentJob.status === 'started' && (
-          <PremiumCard style={styles.upsellActionCard}>
-            <View style={styles.upsellLeft}>
-              <View style={styles.upsellIconWrap}>
-                <Ionicons name="sparkles-outline" size={20} color={colors.primary} />
-              </View>
-              <View style={{ marginLeft: spacing.sm, flex: 1 }}>
-                <Text style={styles.upsellCardTitle}>Customer Needs Extra Repairs?</Text>
-                <Text style={styles.upsellCardSub}>Add sub-services directly to this invoice</Text>
-              </View>
-            </View>
+            {currentJob.subServices && currentJob.subServices.length > 0 ? (
+              <PremiumCard style={styles.detailsCard}>
+                <Text style={styles.detailsTitle}>Extra services on this booking</Text>
+                {currentJob.subServices.map((sub, index) => (
+                  <View key={sub.subServiceId || index} style={styles.detailLine}>
+                    <Text style={styles.detailLabel}>{sub.name} × {sub.quantity}</Text>
+                    <Text style={styles.detailValue}>₹{sub.price * sub.quantity}</Text>
+                  </View>
+                ))}
+              </PremiumCard>
+            ) : null}
+
+            {currentJob.status === 'started' ? (
+              <TouchableOpacity
+                style={styles.secondaryTextAction}
+                onPress={() => setIsUpsellModalOpen(true)}
+                accessibilityRole="button"
+              >
+                <Ionicons name="add-circle-outline" size={19} color={colors.primary} />
+                <Text style={styles.secondaryText}>Add extra service</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            {['accepted', 'travelling', 'arrived'].includes(currentJob.status) ? (
+              <TouchableOpacity
+                style={styles.releaseAction}
+                onPress={handleCancelOrReleaseJob}
+                accessibilityRole="button"
+              >
+                <Ionicons name="close-circle-outline" size={18} color={colors.danger} />
+                <Text style={styles.releaseText}>Release booking</Text>
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity
-              style={styles.addUpsellBtn}
-              activeOpacity={0.8}
-              onPress={() => setIsUpsellModalOpen(true)}
+              style={styles.emergencyAction}
+              onPress={() => Alert.alert('Emergency call', 'Call emergency services on 112?', [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Call 112', onPress: () => Linking.openURL('tel:112') },
+              ])}
+              accessibilityRole="button"
             >
-              <Ionicons name="add" size={16} color="#FFFFFF" />
-              <Text style={styles.addUpsellBtnText}>Add Service</Text>
+              <Ionicons name="warning-outline" size={18} color={colors.danger} />
+              <Text style={styles.releaseText}>Emergency assistance (112)</Text>
             </TouchableOpacity>
-          </PremiumCard>
-        )}
+          </View>
+        ) : null}
       </ScrollView>
 
-      {/* Action Footer */}
-      <View style={styles.footer}>
-        {currentJob.status === 'accepted' && (
-          <PrimaryButton
-            title={isStartingTravel ? 'Starting Trip...' : 'Start Travelling to Customer'}
-            size="lg"
-            fullWidth
-            loading={isStartingTravel}
-            onPress={handleStartTravelling}
-            icon={<Ionicons name="bicycle-outline" size={20} color="#FFFFFF" />}
-          />
-        )}
-
-        {currentJob.status === 'travelling' && (
-          <View style={{ gap: spacing.sm, width: '100%' }}>
+      {/* One prominent action at a time; navigation is secondary above. */}
+      {['accepted', 'travelling', 'arrived', 'started'].includes(currentJob.status) ? (
+        <View style={styles.focusFooter}>
+          <Text style={styles.footerHint}>NEXT ACTION</Text>
+          {currentJob.status === 'accepted' ? (
             <PrimaryButton
-              title={isArriving ? 'Confirming Arrival...' : 'I Have Arrived at Location'}
+              title={isStartingTravel ? 'Starting travel...' : 'Start Travelling'}
+              size="lg"
+              fullWidth
+              loading={isStartingTravel}
+              onPress={handleStartTravelling}
+              icon={<Ionicons name="navigate-outline" size={20} color="#FFFFFF" />}
+            />
+          ) : currentJob.status === 'travelling' ? (
+            <PrimaryButton
+              title={isArriving ? 'Confirming arrival...' : 'I Have Arrived'}
               size="lg"
               fullWidth
               loading={isArriving}
               onPress={handleMarkArrived}
               icon={<Ionicons name="location-outline" size={20} color="#FFFFFF" />}
             />
-            <SecondaryButton
-              title="Open Live Navigation Map"
+          ) : currentJob.status === 'arrived' ? (
+            <PrimaryButton
+              title="Verify PIN & Start Service"
               size="lg"
               fullWidth
-              onPress={() => navigation.navigate('NavigationTracking', { job: currentJob })}
-              icon={<Ionicons name="map-outline" size={20} color={colors.primary} />}
+              onPress={handleStartJob}
+              icon={<Ionicons name="keypad-outline" size={20} color="#FFFFFF" />}
             />
-            <SecondaryButton
-              title="Directions (Google Maps)"
+          ) : (
+            <PrimaryButton
+              title="Complete Service"
               size="lg"
               fullWidth
-              onPress={() =>
-                openTurnByTurnNavigation({
-                  latitude: currentJob.location.latitude,
-                  longitude: currentJob.location.longitude,
-                  label: `${currentJob.customer.name} - ${currentJob.serviceName}`,
-                  address: currentJob.location.address,
-                })
-              }
-              icon={<Ionicons name="navigate-outline" size={20} color={colors.primary} />}
+              onPress={handleCompleteJob}
+              icon={<Ionicons name="checkmark-done-outline" size={20} color="#FFFFFF" />}
             />
-          </View>
-        )}
-
-        {currentJob.status === 'arrived' && (
-          <PrimaryButton
-            title="Verify Doorstep PIN & Start"
-            size="lg"
-            fullWidth
-            onPress={handleStartJob}
-            icon={<Ionicons name="keypad-outline" size={20} color="#FFFFFF" />}
-          />
-        )}
-
-        {currentJob.status === 'started' && (
-          <PrimaryButton
-            title="Complete Job & Upload Proofs"
-            size="lg"
-            fullWidth
-            onPress={handleCompleteJob}
-            icon={<Ionicons name="checkmark-done-outline" size={20} color="#FFFFFF" />}
-          />
-        )}
-      </View>
+          )}
+        </View>
+      ) : null}
 
       {/* 4-Digit Doorstep Security PIN Modal */}
       <Modal visible={isPinModalOpen} transparent animationType="fade">
@@ -772,10 +588,11 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
             )}
 
             <PrimaryButton
-              title="Verify PIN & Unlock Job"
+              title={isPinVerifying ? 'Checking PIN...' : 'Verify PIN & Start Service'}
               size="lg"
               fullWidth
               onPress={handleVerifyPinSubmit}
+              loading={isPinVerifying}
               style={{ marginTop: spacing.md }}
             />
 
@@ -885,56 +702,127 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
         </View>
       </Modal>
 
-      {/* UPI QR Payment Modal */}
-      <Modal visible={showQrModal} transparent animationType="fade">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.qrModalCard}>
-            <View style={styles.qrModalHeader}>
-              <View>
-                <Text style={styles.qrModalTitle}>Scan to Pay UPI</Text>
-                <Text style={styles.qrModalSubtitle}>Amount: ₹{paymentRemaining}</Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setShowQrModal(false)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Ionicons name="close" size={22} color={colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.qrImageContainer}>
-              <Image
-                source={{
-                  uri: `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=upi%3A%2F%2Fpay%3Fpa%3Dhomeease.pay%40okhdfcbank%26pn%3DHomeEase%26am%3D${paymentRemaining}%26cu%3DINR%26tn%3DBooking_${currentJob.jobId}`,
-                }}
-                style={styles.qrImage}
-              />
-            </View>
-
-            <Text style={styles.qrInstructionText}>
-              Ask customer to scan using Google Pay, PhonePe, Paytm or any UPI app.
-            </Text>
-
-            <PrimaryButton
-              title={`Confirm ₹${paymentRemaining} Collected via UPI`}
-              size="lg"
-              fullWidth
-              onPress={() => {
-                setIsCashCollectedMarked(true);
-                setShowQrModal(false);
-                Alert.alert('Payment Received', `₹${paymentRemaining} recorded via UPI.`);
-              }}
-              style={{ marginTop: spacing.md }}
-              icon={<Ionicons name="checkmark-circle-outline" size={20} color="#FFFFFF" />}
-            />
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+  focusScroll: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xxl,
+  },
+  stageHero: {
+    padding: spacing.lg,
+    borderRadius: borderRadius.lg,
+    backgroundColor: colors.primarySoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: spacing.md,
+  },
+  stageMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  stageCounter: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.primary,
+    letterSpacing: 0.6,
+  },
+  stageStatusChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.surface,
+    gap: 5,
+  },
+  stageStatusText: { fontSize: 11, fontWeight: '700', color: colors.primary },
+  stageTitle: { fontSize: 22, lineHeight: 28, fontWeight: '800', color: colors.textPrimary },
+  stageDescription: {
+    fontSize: 14, lineHeight: 21, color: colors.textSecondary,
+    marginTop: spacing.sm,
+  },
+  mapLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 48,
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.surface,
+  },
+  mapLinkText: { flex: 1, fontSize: 14, fontWeight: '700', color: colors.primary },
+  workTimerRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: spacing.md },
+  workTimerText: { fontSize: 12, fontWeight: '600', color: colors.primary },
+  customerCard: {
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.lg,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginBottom: spacing.md,
+    ...shadows.sm,
+  },
+  customerIdentity: { flexDirection: 'row', alignItems: 'center' },
+  avatarInitials: {
+    width: 48, height: 48, borderRadius: 24,
+    backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center',
+  },
+  customerInfo: { flex: 1, minWidth: 0, marginLeft: spacing.md },
+  customerLabel: { fontSize: 10, fontWeight: '800', color: colors.textSecondary, letterSpacing: 0.8 },
+  destinationCard: { marginBottom: spacing.md },
+  detailsToggle: {
+    backgroundColor: colors.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.lg,
+    minHeight: 56,
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  detailsToggleLeft: { flexDirection: 'row', alignItems: 'center', flex: 1, gap: spacing.sm },
+  detailsToggleText: { fontSize: 14, fontWeight: '700', color: colors.textPrimary, flex: 1 },
+  secondaryDetails: { marginBottom: spacing.lg },
+  detailsCard: { marginBottom: spacing.md },
+  detailsTitle: { fontSize: 15, fontWeight: '700', color: colors.textPrimary, marginBottom: spacing.md },
+  detailLine: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+    gap: spacing.sm,
+  },
+  detailLabel: { fontSize: 13, color: colors.textSecondary, flex: 1 },
+  detailValue: { fontSize: 13, fontWeight: '700', color: colors.textPrimary, flexShrink: 1, textAlign: 'right' },
+  paymentNotice: { fontSize: 12, lineHeight: 18, color: colors.textSecondary, marginTop: spacing.sm },
+  checklistCount: { fontSize: 13, fontWeight: '700', color: colors.primary },
+  checklistExplanation: { fontSize: 12, color: colors.textSecondary, marginBottom: spacing.sm },
+  checklistLineText: { fontSize: 13, color: colors.textPrimary, flex: 1, marginLeft: spacing.sm },
+  secondaryTextAction: {
+    minHeight: 48, flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: spacing.md, gap: spacing.sm,
+  },
+  secondaryText: { fontSize: 14, fontWeight: '700', color: colors.primary },
+  releaseAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, gap: spacing.sm },
+  emergencyAction: { minHeight: 48, flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, gap: spacing.sm },
+  releaseText: { fontSize: 13, fontWeight: '600', color: colors.danger },
+  focusFooter: {
+    backgroundColor: colors.surface,
+    borderTopWidth: 1, borderTopColor: colors.border,
+    paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md,
+  },
+  footerHint: { color: colors.textSecondary, fontSize: 10, fontWeight: '700', letterSpacing: 1, marginBottom: 6 },
+
   container: {
     flex: 1,
     backgroundColor: colors.background,
