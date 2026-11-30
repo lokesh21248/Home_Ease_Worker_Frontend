@@ -288,3 +288,28 @@ test('worker online switch is a single accessible control and failure stays visi
   assert.doesNotMatch(source, /<TouchableOpacity/);
   assert.match(source, /Alert\.alert\('Unable to change availability'/);
 });
+
+test('active booking screen exposes one primary button per live worker lifecycle stage', () => {
+  const source = fs.readFileSync(require('node:path').join(__dirname, '..', 'src', 'screens', 'jobs', 'ActiveJobScreen.tsx'), 'utf8');
+  assert.match(source, /NEXT_STEP: Record<JobStatus/);
+  assert.match(source, /title="Start Travelling"|title=\{isStartingTravel \? 'Starting travel\.\.\.' : 'Start Travelling'\}/);
+  assert.match(source, /I Have Arrived/);
+  assert.match(source, /Verify PIN & Start Service/);
+  assert.match(source, /Complete Service/);
+  assert.match(source, /setShowMoreDetails\(\(prev\) => !prev\)/);
+  assert.match(source, /navigation\.navigate\('NavigationTracking'/);
+  assert.match(source, /await updateJobStatus\('travelling'\)/);
+  assert.match(source, /await updateJobStatus\('arrived'\)/);
+  assert.match(source, /await verifyJobPin\(activeBookingId, fullPin\)/);
+  assert.match(source, /navigation\.navigate\('JobCompletion'/);
+  assert.doesNotMatch(source, /PAYMENT SETTLED|SOS Dispatched|09:15 AM|09:50 AM|10:05 AM/);
+  assert.doesNotMatch(source, /homeease\.pay%40okhdfcbank|api\.qrserver\.com/);
+});
+
+test('active booking PIN validation requires exactly four digits and prevents simultaneous attempts', () => {
+  const source = fs.readFileSync(require('node:path').join(__dirname, '..', 'src', 'screens', 'jobs', 'ActiveJobScreen.tsx'), 'utf8');
+  assert.match(source, /if \(isPinVerifying\) return/);
+  assert.match(source, /if \(!\/\^\\d\{4\}\$\/\.test\(fullPin\)\)/);
+  assert.match(source, /setIsPinVerifying\(true\)/);
+  assert.match(source, /setIsPinVerifying\(false\)/);
+});
