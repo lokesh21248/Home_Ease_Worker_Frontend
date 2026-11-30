@@ -5,7 +5,7 @@ import {
   StyleSheet,
   Switch,
   ActivityIndicator,
-  TouchableOpacity,
+  Alert,
   ViewStyle,
 } from 'react-native';
 import { colors } from '../theme/colors';
@@ -37,8 +37,9 @@ export const AvailabilityToggle: React.FC<AvailabilityToggleProps> = ({
     setInternalLoading(true);
     try {
       await onToggle();
-    } catch (e) {
+    } catch (e: any) {
       console.warn('[AvailabilityToggle] toggle error:', e);
+      Alert.alert('Unable to change availability', e?.message || 'Check your connection and try again.');
     } finally {
       setInternalLoading(false);
     }
@@ -47,11 +48,7 @@ export const AvailabilityToggle: React.FC<AvailabilityToggleProps> = ({
   const busy = isLoading || internalLoading;
 
   return (
-    <TouchableOpacity
-      style={[styles.card, style]}
-      activeOpacity={0.85}
-      onPress={handleToggle}
-    >
+    <View style={[styles.card, style]}>
       <View style={styles.leftCol}>
         <View style={styles.statusRow}>
           <View
@@ -61,14 +58,14 @@ export const AvailabilityToggle: React.FC<AvailabilityToggleProps> = ({
             ]}
           />
           <Text style={styles.statusLabel}>
-            {isOnline ? 'YOU ARE ONLINE' : 'YOU ARE OFFLINE'}
+            {isOnline ? 'Online · Receiving jobs' : 'Offline · Not receiving jobs'}
           </Text>
         </View>
 
         <Text style={styles.subtext}>
           {isOnline
-            ? 'Ready to receive instant & scheduled customer bookings'
-            : 'Switch to online to start receiving nearby requests'}
+            ? 'You can receive matching service requests.'
+            : 'Turn on when you are ready to accept bookings.'}
         </Text>
       </View>
 
@@ -77,6 +74,8 @@ export const AvailabilityToggle: React.FC<AvailabilityToggleProps> = ({
           <ActivityIndicator size="small" color={colors.primary} />
         ) : (
           <Switch
+            accessibilityLabel="Receive bookings"
+            accessibilityHint="Turn your availability on or off"
             value={isOnline}
             onValueChange={handleToggle}
             trackColor={{ false: '#D1D5DB', true: colors.primary }}
@@ -85,7 +84,7 @@ export const AvailabilityToggle: React.FC<AvailabilityToggleProps> = ({
           />
         )}
       </View>
-    </TouchableOpacity>
+    </View>
   );
 };
 
@@ -94,6 +93,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
     padding: spacing.lg,
+    minHeight: 98,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -119,7 +119,7 @@ const styles = StyleSheet.create({
   statusLabel: {
     fontSize: typography.fontSize.xs,
     fontFamily: typography.fontFamily.bold,
-    letterSpacing: 0.8,
+    letterSpacing: 0.1,
     color: colors.textPrimary,
   },
   subtext: {

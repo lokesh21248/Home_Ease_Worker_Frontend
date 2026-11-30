@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
+const path = require('node:path');
+const ROOT = path.resolve(__dirname, '..');
 const ts = require('typescript');
 
 require.extensions['.ts'] = (module, filename) => {
@@ -266,3 +268,23 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
     assert.match(rootLayout, /await\s+acceptJob\(bookingId\)/);
   });
 })();
+
+
+test('worker home shows next action before requests and earnings without invented performance data', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'src', 'screens', 'dashboard', 'HomeDashboardScreen.tsx'), 'utf8');
+  assert.match(source, /WORKER_NEXT_STEP/);
+  assert.match(source, /Your work today/);
+  assert.match(source, /What to do next|WHAT TO DO NEXT/);
+  assert.ok(source.indexOf('<AvailabilityToggle') < source.indexOf('<EarningsSummaryCard'));
+  assert.ok(source.indexOf('<ActiveJobCard') < source.indexOf('<EarningsSummaryCard'));
+  assert.doesNotMatch(source, /98%/);
+  assert.doesNotMatch(source, /Rating \(\{worker\.totalReviews/);
+});
+
+test('worker online switch is a single accessible control and failure stays visible', () => {
+  const source = fs.readFileSync(path.join(ROOT, 'src', 'components', 'AvailabilityToggle.tsx'), 'utf8');
+  assert.match(source, /accessibilityLabel="Receive bookings"/);
+  assert.match(source, /<Switch/);
+  assert.doesNotMatch(source, /<TouchableOpacity/);
+  assert.match(source, /Alert\.alert\('Unable to change availability'/);
+});
