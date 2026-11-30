@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
+const path = require('node:path');
+const ROOT = path.resolve(__dirname, '..');
 const ts = require('typescript');
 
 require.extensions['.ts'] = (module, filename) => {
