@@ -266,3 +266,31 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
     assert.match(rootLayout, /await\s+acceptJob\(bookingId\)/);
   });
 })();
+
+test('worker online heartbeat reports success only after Redis presence and location are acknowledged', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'api', 'workerApiService.ts'), 'utf8');
+  const start = source.indexOf('public async sendLocationHeartbeat(');
+  const end = source.indexOf('public async updateLiveLocation(', start);
+  assert.ok(start >= 0 && end > start);
+  const heartbeat = source.slice(start, end);
+  assert.match(heartbeat, /ping\.data\?\.presence !== 'ACTIVE'/);
+  assert.match(heartbeat, /throw new Error\('Worker presence was not accepted/);
+  assert.ok(heartbeat.indexOf('await apiClient.post') < heartbeat.indexOf('const response = await apiClient.post'));
+  assert.doesNotMatch(heartbeat, /catch\s*\([^)]*\)\s*\{\s*return\s+['"]Worker live location updated successfully/);
+});
+
+test('unexpected GPS upload exceptions enter the retry path rather than drop the fix', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'services', 'TrackingLifecycleManager.ts'), 'utf8');
+  const begin = source.indexOf('private async flush(): Promise<void>');
+  const end = source.indexOf('private async checkGpsServices()', begin);
+  assert.ok(begin >= 0 && end > begin);
+  const flush = source.slice(begin, end);
+  assert.match(flush, /catch \(error: unknown\)/);
+  assert.match(flush, /outcome = 'RETRY'/);
+  assert.match(flush, /this\.buffer\.offer\(fix\)/);
+  assert.match(flush, /this\.retryTimer = setTimeout/);
+});
