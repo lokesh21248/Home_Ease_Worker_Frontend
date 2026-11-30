@@ -29,7 +29,16 @@ export const ActiveJobCard: React.FC<ActiveJobCardProps> = ({
   const customerName = job.customer?.name || 'Customer';
   const serviceName = job.serviceName || 'Home Service';
   const locationText = job.location?.address || job.location?.city || 'Customer Location';
-  const payout = job.netPayout || job.price || 0;
+  const payout = job.netPayout ?? job.price ?? 0;
+  const nextAction: Record<Job['status'], string> = {
+    requested: 'View booking',
+    accepted: 'Start travelling',
+    travelling: 'Continue to customer',
+    arrived: 'Verify customer PIN',
+    started: 'Continue service',
+    completed: 'View completed job',
+    cancelled: 'View booking',
+  };
 
   return (
     <View style={[styles.card, style]}>
@@ -41,7 +50,7 @@ export const ActiveJobCard: React.FC<ActiveJobCardProps> = ({
         <View style={styles.topRow}>
           <View style={styles.badgeWrapper}>
             <View style={styles.livePulseDot} />
-            <Text style={styles.badgeLabel}>ACTIVE JOB IN PROGRESS</Text>
+            <Text style={styles.badgeLabel}>CURRENT BOOKING</Text>
           </View>
 
           <BookingStatusBadge status={job.status} size="sm" />
@@ -74,7 +83,7 @@ export const ActiveJobCard: React.FC<ActiveJobCardProps> = ({
               style={styles.navIconBtn}
               onPress={onPressNavigate}
               activeOpacity={0.8}
-              accessibilityLabel="Navigate"
+              accessibilityLabel="Open directions to customer"
             >
               <Navigation size={16} color={colors.primary} />
             </TouchableOpacity>
@@ -85,7 +94,7 @@ export const ActiveJobCard: React.FC<ActiveJobCardProps> = ({
             onPress={onPress}
             activeOpacity={0.85}
           >
-            <Text style={styles.ctaText}>View Job Details</Text>
+            <Text style={styles.ctaText}>{nextAction[job.status]}</Text>
             <ArrowRight size={14} color={colors.textInverse} />
           </TouchableOpacity>
         </View>
@@ -99,9 +108,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
     padding: spacing.lg,
-    borderWidth: 1.5,
-    borderColor: colors.primary,
-    ...shadows.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadows.sm,
   },
   topRow: {
     flexDirection: 'row',
@@ -121,10 +130,10 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   badgeLabel: {
-    fontSize: 10,
+    fontSize: 11,
     fontFamily: typography.fontFamily.bold,
     color: colors.primary,
-    letterSpacing: 0.8,
+    letterSpacing: 0.2,
   },
   body: {
     marginVertical: spacing.xs,
@@ -179,8 +188,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   navIconBtn: {
-    width: 38,
-    height: 38,
+    width: 48,
+    height: 48,
     borderRadius: borderRadius.md,
     backgroundColor: colors.secondary,
     alignItems: 'center',
@@ -192,11 +201,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: colors.primary,
     paddingHorizontal: spacing.md,
-    height: 38,
+    minHeight: 48,
     borderRadius: borderRadius.md,
   },
   ctaText: {
-    fontSize: typography.fontSize.xs,
+    fontSize: typography.fontSize.sm,
     fontFamily: typography.fontFamily.bold,
     color: colors.textInverse,
     marginRight: 4,
