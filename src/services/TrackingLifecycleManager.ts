@@ -396,6 +396,13 @@ class WorkerTrackingLifecycleManager {
       if (outcome !== 'OK' && outcome !== 'RETRY') {
         console.warn('[TrackingLifecycle] upload', res.status, res.data?.message || res.data?.error || '');
       }
+    } catch (error: unknown) {
+      // Unexpected exceptions must not consume the most recent GPS fix without
+      // scheduling a retry. The normal API helper returns an HTTP result, but
+      // malformed requests or unexpected runtime failures may still throw.
+      console.warn('[TrackingLifecycle] GPS upload threw; retrying latest fix',
+        error instanceof Error ? error.message : 'unexpected error');
+      outcome = 'RETRY';
     } finally {
       this.uploading = false;
     }
