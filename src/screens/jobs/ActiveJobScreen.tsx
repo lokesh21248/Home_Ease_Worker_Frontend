@@ -198,7 +198,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
   const handleVerifyPinSubmit = async () => {
     if (isPinVerifying) return;
     const fullPin = pinDigits.join('').trim();
-    if (!/^\\d{4}$/.test(fullPin)) {
+    if (!/^\d{4}$/.test(fullPin)) {
       setPinError('Enter the 4-digit PIN from the customer.');
       return;
     }
