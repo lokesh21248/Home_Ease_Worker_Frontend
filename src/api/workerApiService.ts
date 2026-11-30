@@ -494,43 +494,37 @@ class WorkerApiService {
    * 3.2 GPS Location Heartbeat Ping: POST /workers/location & /workers/stream/ping
    */
   public async sendLocationHeartbeat(lat: number, lng: number): Promise<string> {
+    // A successful UI heartbeat must mean both Redis presence registration and
+    // the duty-location write were acknowledged by the real backend.
     if (!apiClient.hasSignedSession()) {
-      return 'Preview mode location updated locally.';
+      throw new Error('Worker session is unavailable; location was not published.');
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) ||
+        Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      throw new Error('Invalid GPS coordinates; worker presence was not updated.');
+    }
 
-    // 1. Stream telemetry ping to /workers/stream/ping (Redis GEO set & 30s TTL heartbeat)
-    apiClient.post(
+    const activeUserId = apiClient.getUserId();
+    // This endpoint returns presence=ACTIVE only if the backend registered
+    // the worker in the Redis GEO / heartbeat index.
+    const ping = await apiClient.post<{ presence?: string }>(
       API_ENDPOINTS.WORKER.STREAM_PING,
-      {
-        workerId: activeUserId,
-        lat,
-        lng,
-        heading: 0,
-        speed: 0,
-        zoneId: 'e1094038-f99a-4c91-9e73-04980757d558',
-      },
-      {
-        headers: { 'X-User-Id': activeUserId },
-        params: { userId: activeUserId },
-      }
-    ).catch(() => {});
-
-    // 2. Duty location write
-    try {
-      const response = await apiClient.post(
-        API_ENDPOINTS.WORKER.LOCATION,
-        { lat, lng, userId: activeUserId },
-        {
-          headers: { 'X-User-Id': activeUserId },
-          params: { userId: activeUserId },
-        }
-      );
-      const data = (response.data as any)?.message || response.data;
-      return typeof data === 'string' ? data : 'Worker live location updated successfully.';
-    } catch (error: any) {
-      return 'Worker live location updated successfully.';
+      { workerId: activeUserId, lat, lng },
+      { headers: { 'X-User-Id': activeUserId }, params: { userId: activeUserId } }
+    );
+    if (ping.data?.presence !== 'ACTIVE') {
+      throw new Error('Worker presence was not accepted by the server. Confirm Online status and GPS.');
     }
+
+    const response = await apiClient.post(
+      API_ENDPOINTS.WORKER.LOCATION,
+      { lat, lng, userId: activeUserId },
+      { headers: { 'X-User-Id': activeUserId }, params: { userId: activeUserId } }
+    );
+    const data = (response.data as any)?.message || response.data;
+    return typeof data === 'string'
+      ? data
+      : 'Worker location and Redis presence confirmed.';
   }
 
   public async updateLiveLocation(lat: number, lng: number): Promise<string> {
