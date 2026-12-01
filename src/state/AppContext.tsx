@@ -135,7 +135,7 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Session State
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [worker, setWorker] = useState<WorkerProfile>(mockInitialWorker);
   const [workingPincodes, setWorkingPincodes] = useState<string[]>(
     mockInitialWorker.workingPincodes || ['500081', '500072', '500032', '500033', '500034', '500104']
@@ -382,8 +382,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return mappedJobs;
         });
       }
-    } catch (err) {
-      console.warn('[AppContext] fetchJobRequests notice:', err);
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Could not load booking requests.';
+      setActiveBannerAlert('Booking requests unavailable: ' + msg);
+      console.warn('[AppContext] fetchJobRequests failed:', err?.response?.status ?? msg);
+      throw err;
     }
   };
 
@@ -650,63 +653,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleOnlineStatus = async () => {
     const nextStatus = !worker.availability.isOnline;
     alertFeedbackService.playTouchFeedback('medium');
-
-    // 1. Instantly update UI state with zero delay
-    setWorker((prev) => ({
-      ...prev,
-      availability: {
-        ...prev.availability,
-        isOnline: nextStatus,
-      },
-    }));
-    useWorkerStore.getState().setOnlineStatus(nextStatus);
-    setGpsStatus(nextStatus ? 'online' : 'offline');
-    storageService.saveDutyStatus(nextStatus);
-
-    if (!nextStatus) {
-      locationService.stopLiveTracking();
-    }
-
-    // 2. Perform backend update and GPS sync asynchronously
     try {
+      if (!apiClient.hasSignedSession()) {
+        throw new Error('Please sign in as a worker before receiving orders.');
+      }
       let coords: { lat: number; lng: number } | undefined;
-
       if (nextStatus) {
-        // Request/check permission and get fresh location synchronously only if cached/quick, without dummy Madhapur fallback
-        const hasPerm = await locationService.checkPermission().catch(() => false);
-        if (!hasPerm) {
-          await locationService.requestPermission().catch(() => false);
+        const location = await locationService.getCurrentLocation(true);
+        if (!location) {
+          throw new Error('Turn on GPS and grant location permission to receive bookings.');
         }
-        const realLoc = await locationService.getCurrentLocation(true).catch(() => null);
-        if (realLoc) {
-          hasRealGpsFixRef.current = true;
-          coords = { lat: realLoc.latitude, lng: realLoc.longitude };
-          setLocationData(realLoc);
-          setWorkerLocation(coords);
-        } else {
-          const cached = locationService.getLastKnownLocation();
-          if (cached && hasRealGpsFixRef.current) {
-            coords = { lat: cached.latitude, lng: cached.longitude };
-          }
-        }
+        coords = { lat: location.latitude, lng: location.longitude };
+        hasRealGpsFixRef.current = true;
+        setLocationData(location);
+        setWorkerLocation(coords);
       }
 
-      const res = await workerApiService.updateDutyStatus(nextStatus, coords);
-      const updatedOnline = res?.isOnline !== undefined ? res.isOnline : nextStatus;
-      storageService.saveDutyStatus(updatedOnline);
-
-      if (updatedOnline) {
-        setGpsStatus('online');
-        const targetId = apiClient.getUserId() || worker.userId || worker.id;
-        webSocketService.connect(targetId, worker.id);
-        fetchJobRequests().catch(() => {});
+      // Never show Online until the server confirms the worker was enabled.
+      const result = await workerApiService.updateDutyStatus(nextStatus, coords);
+      if (typeof result?.isOnline !== 'boolean' || result.isOnline !== nextStatus) {
+        throw new Error('Server did not confirm the requested duty status.');
+      }
+      setWorker((prev) => ({
+        ...prev,
+        availability: { ...prev.availability, isOnline: result.isOnline },
+      }));
+      useWorkerStore.getState().setOnlineStatus(result.isOnline);
+      setGpsStatus(result.isOnline ? 'online' : 'offline');
+      await storageService.saveDutyStatus(result.isOnline);
+      if (result.isOnline && coords) {
+        try {
+          await workerApiService.sendLocationHeartbeat(coords.lat, coords.lng);
+        } catch (err: any) {
+          setActiveBannerAlert(err?.message || 'Online, but your GPS is not yet discoverable by dispatch.');
+          throw err;
+        }
+        webSocketService.connect(apiClient.getUserId(), worker.id);
+        void fetchJobRequests().catch(() => {});
       } else {
-        setGpsStatus('offline');
         locationService.stopLiveTracking();
+        webSocketService.disconnect();
       }
     } catch (err: any) {
-      const errorMsg = err?.response?.data?.message || err?.message || 'Server rejected duty status update.';
-      console.warn('[AppContext] toggleOnlineStatus sync notice:', errorMsg);
+      const errorMsg = err?.response?.data?.message || err?.message || 'Server rejected the status change.';
+      setActiveBannerAlert('Unable to change availability: ' + errorMsg);
+      throw err;
     }
   };
 
@@ -995,23 +986,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       jobRequests.find((j) => j.id === jobId || j.bookingId === jobId) ||
       (activeJob && (activeJob.id === jobId || activeJob.bookingId === jobId) ? activeJob : undefined);
     const bId = resolveBookingUuid(job?.bookingId, jobId);
-
-    setJobRequests((prev) => prev.filter((j) => j.id !== jobId && j.bookingId !== jobId));
-    if (activeJob && (activeJob.id === jobId || activeJob.bookingId === jobId || resolveBookingUuid(activeJob.bookingId, activeJob.id) === bId)) {
-      await workerTrackingLifecycle.stopTracking(bId, 'CANCELLED').catch(() => {});
-      setActiveJob(null);
-      await storageService.clearActiveJob();
-    } else {
-      setActiveBannerAlert(
-        '⚠️ Booking request rejected. Account temporarily blocked from new dispatches for 1 hour.'
-      );
-    }
-
-    // End-to-end Backend Job Reject (POST /workers/bookings/{bookingId}/reject)
+    // Keep the offer visible until the backend acknowledges rejection.
     try {
       await workerApiService.rejectBooking(bId, job?.serviceId);
-    } catch (err) {
-      console.warn('[AppContext] rejectJob backend sync notice:', err);
+      setJobRequests((prev) => prev.filter((j) => j.id !== jobId && j.bookingId !== jobId));
+      if (activeJob && resolveBookingUuid(activeJob.bookingId, activeJob.id) === bId) {
+        await workerTrackingLifecycle.stopTracking(bId, 'CANCELLED').catch(() => {});
+        setActiveJob(null);
+        await storageService.clearActiveJob();
+      }
+      setActiveBannerAlert('Booking declined. You can receive other available jobs.');
+    } catch (err: any) {
+      setActiveBannerAlert(err?.message || 'Could not decline booking. Please retry.');
+      throw err;
     }
   };
 
@@ -1189,94 +1176,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     customerSignatureUri?: string;
     notes?: string;
   }) => {
-    if (!activeJob) return;
-
-    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (!activeJob) throw new Error('No active booking to complete.');
     const bId = resolveBookingUuid(activeJob.bookingId, activeJob.id);
-    workerTrackingLifecycle.stopTracking(bId);
 
-    // End-to-end Backend Job Complete (POST /workers/bookings/{bookingId}/complete)
-    try {
-      if (completionData.beforeImageUri) {
-        await workerApiService.uploadJobProof(bId, completionData.beforeImageUri, 'before').catch(() => {});
-      }
-      if (completionData.afterImageUri) {
-        await workerApiService.uploadJobProof(bId, completionData.afterImageUri, 'after').catch(() => {});
-      }
-      await workerApiService.completeBooking(bId);
-    } catch (err) {
-      console.warn('[AppContext] completeBooking backend sync notice:', err);
+    // Upload genuine photo proof first. Any failure must leave the booking active.
+    if (completionData.beforeImageUri) {
+      await workerApiService.uploadJobProof(bId, completionData.beforeImageUri, 'before');
     }
-
-    const finishedJob: Job = {
+    if (completionData.afterImageUri) {
+      await workerApiService.uploadJobProof(bId, completionData.afterImageUri, 'after');
+    }
+    // Booking completion is server-authoritative. Never create local wallet credits.
+    await workerApiService.completeBooking(bId);
+    await workerTrackingLifecycle.stopTracking(bId, 'COMPLETED', false);
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const completed: Job = {
       ...activeJob,
       status: 'completed',
-      timeline: {
-        ...activeJob.timeline,
-        completedAt: nowTime,
-      },
-      completionData: {
-        ...completionData,
-        completedAt: `Today, ${nowTime}`,
-      },
+      timeline: { ...activeJob.timeline, completedAt: nowTime },
+      completionData: { ...completionData, completedAt: new Date().toISOString() },
     };
-
-    // Update completed jobs
-    setCompletedJobs((prev) => [finishedJob, ...prev]);
-
-    // Update worker stats
-    setWorker((prev) => ({
-      ...prev,
-      completedJobsCount: prev.completedJobsCount + 1,
-    }));
-
-    // Credit earnings & wallet
-    const payout = activeJob.netPayout;
-    setWallet((prev) => ({
-      ...prev,
-      availableBalance: prev.availableBalance + payout,
-      transactions: [
-        {
-          id: `tx-${Date.now()}`,
-          transactionId: `TXN-${Math.floor(1000000 + Math.random() * 9000000)}`,
-          title: `Job Payout: ${activeJob.serviceName} (${activeJob.jobId})`,
-          type: 'credit',
-          amount: payout,
-          date: 'Today',
-          time: nowTime,
-          status: 'success',
-          paymentMethod: 'Direct Wallet Credit',
-        },
-        ...prev.transactions,
-      ],
-    }));
-
-    // Update daily earnings
-    setEarnings((prev) => ({
-      ...prev,
-      daily: {
-        ...prev.daily,
-        netPayout: prev.daily.netPayout + payout,
-        totalGross: prev.daily.totalGross + activeJob.price,
-        commission: prev.daily.commission + activeJob.commission,
-        completedJobs: prev.daily.completedJobs + 1,
-      },
-    }));
-
-    // Clear active job in memory and persistent storage
+    setCompletedJobs((prev) => [completed, ...prev.filter((j) => j.bookingId !== bId)]);
     setActiveJob(null);
-    storageService.clearActiveJob();
+    await storageService.clearActiveJob();
+    void fetchEarningsOverview();
     alertFeedbackService.playSuccessFeedback();
-
-    // Notify
-    addNotification({
-      title: '💰 Job Completed & Paid!',
-      body: `₹${payout} credited to your wallet for ${activeJob.jobId}.`,
-      type: 'payment',
-      jobId: activeJob.id,
-    });
-
-    setActiveBannerAlert(`🎉 ₹${payout} successfully credited to your wallet!`);
+    setActiveBannerAlert('Service completed. Earnings will update from the server.');
   };
 
   const fetchEarningsOverview = async () => {
@@ -1288,12 +1213,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...prev,
           daily: {
             ...prev.daily,
-            totalGross: data.totalEarnings || prev.daily.totalGross,
+            totalGross: data.totalEarnings ?? prev.daily.totalGross,
             totalEarnings: data.totalEarnings,
-            commission: data.totalCommissionPaid || prev.daily.commission,
+            commission: data.totalCommissionPaid ?? prev.daily.commission,
             totalCommissionPaid: data.totalCommissionPaid,
-            netPayout: data.netPayout || prev.daily.netPayout,
-            completedJobs: data.completedBookingsCount || prev.daily.completedJobs,
+            netPayout: data.netPayout ?? prev.daily.netPayout,
+            completedJobs: data.completedBookingsCount ?? prev.daily.completedJobs,
             completedBookingsCount: data.completedBookingsCount,
           },
         }));
