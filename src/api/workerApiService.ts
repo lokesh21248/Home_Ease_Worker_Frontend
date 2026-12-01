@@ -495,42 +495,18 @@ class WorkerApiService {
    */
   public async sendLocationHeartbeat(lat: number, lng: number): Promise<string> {
     if (!apiClient.hasSignedSession()) {
-      return 'Preview mode location updated locally.';
+      throw new TrackingApiError('JWT_REQUIRED', 'Worker sign-in required to publish availability.', 401);
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-
-    // 1. Stream telemetry ping to /workers/stream/ping (Redis GEO set & 30s TTL heartbeat)
-    apiClient.post(
-      API_ENDPOINTS.WORKER.STREAM_PING,
-      {
-        workerId: activeUserId,
-        lat,
-        lng,
-        heading: 0,
-        speed: 0,
-        zoneId: 'e1094038-f99a-4c91-9e73-04980757d558',
-      },
-      {
-        headers: { 'X-User-Id': activeUserId },
-        params: { userId: activeUserId },
-      }
-    ).catch(() => {});
-
-    // 2. Duty location write
-    try {
-      const response = await apiClient.post(
-        API_ENDPOINTS.WORKER.LOCATION,
-        { lat, lng, userId: activeUserId },
-        {
-          headers: { 'X-User-Id': activeUserId },
-          params: { userId: activeUserId },
-        }
-      );
-      const data = (response.data as any)?.message || response.data;
-      return typeof data === 'string' ? data : 'Worker live location updated successfully.';
-    } catch (error: any) {
-      return 'Worker live location updated successfully.';
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      throw new Error('A valid worker GPS position is required.');
     }
+    // A successful HTTP request does not guarantee discoverability: the server may respond IGNORED.
+    const ping = await apiClient.post<{ presence?: string }>(API_ENDPOINTS.WORKER.STREAM_PING, { lat, lng });
+    if (ping.data?.presence !== 'ACTIVE') {
+      throw new Error('Worker is not discoverable. Check online status, verification, service area and GPS.');
+    }
+    await apiClient.post(API_ENDPOINTS.WORKER.LOCATION, { lat, lng });
+    return 'Worker location and Redis presence updated.';
   }
 
   public async updateLiveLocation(lat: number, lng: number): Promise<string> {
@@ -546,7 +522,7 @@ class WorkerApiService {
    */
   public getJobRequests(): Promise<any[]> {
     if (!apiClient.hasSignedSession()) {
-      return Promise.resolve([]);
+      return Promise.reject(new TrackingApiError('JWT_REQUIRED', 'Sign in as a worker to load booking requests.', 401));
     }
     return this.coalesceRequest('jobRequests', async () => {
       const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
@@ -558,7 +534,8 @@ class WorkerApiService {
         const data = (response.data as any)?.data ?? response.data;
         return Array.isArray(data) ? data : [];
       } catch (error: any) {
-        return [];
+        console.warn('[WorkerApi] Booking requests could not load:', error?.response?.status ?? error?.message);
+        throw error;
       }
     });
   }
@@ -568,9 +545,9 @@ class WorkerApiService {
    */
   public async getWorkerJobs(): Promise<any[]> {
     if (!apiClient.hasSignedSession()) {
-      return [];
+      throw new TrackingApiError('JWT_REQUIRED', 'Worker sign-in required to see assigned jobs.', 401);
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    const activeUserId = apiClient.getUserId();
     try {
       const response = await apiClient.get<any[]>(API_ENDPOINTS.BOOKINGS.JOBS, {
         headers: { 'X-User-Id': activeUserId },
@@ -579,7 +556,8 @@ class WorkerApiService {
       const data = (response.data as any)?.data ?? response.data;
       return Array.isArray(data) ? data : [];
     } catch (error: any) {
-      return [];
+      console.warn('[WorkerApi] Assigned jobs could not load:', error?.response?.status ?? error?.message);
+      throw error;
     }
   }
 
@@ -611,7 +589,11 @@ class WorkerApiService {
         throw conflictErr;
       }
 
-      // 2. Fallback to standard acceptance endpoint
+      // The same request must not be retried against another write endpoint on a
+      // timeout/5xx/403: the first may already have committed, or the worker may be unauthorized.
+      const status = streamErr?.status ?? streamErr?.response?.status;
+      if (status !== 404 && status !== 405) throw streamErr;
+      // Only use the legacy endpoint when the atomic endpoint is actually absent.
       const url = API_ENDPOINTS.BOOKINGS.ACCEPT(resolvedBookingId);
       const response = await apiClient.post<any>(
         url,
@@ -650,8 +632,8 @@ class WorkerApiService {
       });
       return (response.data as any)?.url || (response.data as any)?.data?.url || fileUri;
     } catch (err: any) {
-      console.warn('[WorkerApi] uploadJobProof notice:', err?.message || err);
-      return fileUri;
+      console.warn('[WorkerApi] uploadJobProof failed:', err?.message || err);
+      throw err;
     }
   }
 
@@ -676,7 +658,8 @@ class WorkerApiService {
         ? data
         : 'Booking request rejected.';
     } catch (error: any) {
-      return 'Booking request rejected.';
+      console.warn('[WorkerApi] rejectBooking failed:', error?.response?.status ?? error?.message);
+      throw error;
     }
   }
 
