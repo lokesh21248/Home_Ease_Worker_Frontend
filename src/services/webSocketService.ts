@@ -1,4 +1,5 @@
 import { BASE_API_URL } from '../api/endpoints';
+import apiClient, { isJwtToken } from '../api/client';
 
 // Candidate WebSocket URLs for resilient real-time STOMP connection
 const getCandidateWebSocketUrls = (): string[] => {
@@ -44,6 +45,8 @@ class WebSocketService {
   private listeners: Set<JobRequestListener> = new Set();
   private currentUserId: string | null = null;
   private currentWorkerId: string | null = null;
+  private currentAuthToken: string | null = null;
+  private shouldReconnect = false;
   private subscribedDestinations: Set<string> = new Set();
   private recentEventTimestamps: Map<string, number> = new Map();
 
@@ -51,9 +54,21 @@ class WebSocketService {
    * Connect to backend STOMP WebSocket broker with auto endpoint fallback
    */
   connect(userId: string, workerId?: string): void {
-    if (!userId) return;
+    const token = apiClient.getAuthToken();
+    if (!userId || !isJwtToken(token) || !apiClient.hasSignedSession()) {
+      this.disconnect();
+      console.warn('[WebSocketService] Worker sign-in required for job notifications.');
+      return;
+    }
+    if (this.currentUserId !== userId ||
+        this.currentWorkerId !== (workerId || null) ||
+        this.currentAuthToken !== token) {
+      this.disconnect(); // Remove old-account subscriptions before connecting as a new worker.
+    }
     this.currentUserId = userId;
-    if (workerId) this.currentWorkerId = workerId;
+    this.currentWorkerId = workerId || null;
+    this.currentAuthToken = token;
+    this.shouldReconnect = true;
 
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
       // If already connected, subscribe only to any new topics not yet subscribed
@@ -73,9 +88,14 @@ class WebSocketService {
 
       this.socket.onopen = () => {
         console.log('[WebSocketService] Socket connection opened. Sending STOMP CONNECT frame.');
+        if (!this.currentAuthToken || !isJwtToken(this.currentAuthToken)) {
+          this.disconnect();
+          return;
+        }
         this.sendFrame('CONNECT', {
           'accept-version': '1.2,1.1,1.0',
           'heart-beat': '10000,10000',
+          Authorization: `Bearer ${this.currentAuthToken}`,
         });
       };
 
@@ -92,8 +112,10 @@ class WebSocketService {
         this.isConnectedState = false;
         this.subscribedDestinations.clear();
         this.cleanupHeartbeat();
-        this.endpointIndex++;
-        this.scheduleReconnect();
+        if (this.shouldReconnect) {
+          this.endpointIndex++;
+          this.scheduleReconnect();
+        }
       };
     } catch (e: any) {
       console.warn('[WebSocketService] Connection initiation failed:', e?.message);
@@ -106,7 +128,11 @@ class WebSocketService {
    * Disconnect and clear all active reconnect timers
    */
   disconnect(): void {
+    this.shouldReconnect = false;
     this.isConnectedState = false;
+    this.currentUserId = null;
+    this.currentWorkerId = null;
+    this.currentAuthToken = null;
     this.subscribedDestinations.clear();
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
@@ -170,7 +196,11 @@ class WebSocketService {
 
     const frames = this.parseStompFrames(data);
     for (const frame of frames) {
-      if (frame.command === 'CONNECTED') {
+      if (frame.command === 'ERROR') {
+        console.warn('[WebSocketService] STOMP rejected worker subscription:', frame.headers.message || 'Access denied');
+        this.shouldReconnect = false;
+        this.disconnect();
+      } else if (frame.command === 'CONNECTED') {
         console.log('[WebSocketService] STOMP session established!');
         this.isConnectedState = true;
         this.reconnectAttempts = 0;
@@ -182,7 +212,7 @@ class WebSocketService {
           if (this.shouldSkipDuplicateMessage(bodyJson)) {
             continue;
           }
-          console.log('[WebSocketService] Incoming message on destination:', frame.headers['destination'], bodyJson);
+          console.log('[WebSocketService] Received booking notification on:', frame.headers['destination']);
           this.notifyListeners(bodyJson);
         } catch {
           console.warn('[WebSocketService] Non-JSON message payload:', frame.body);
@@ -303,6 +333,7 @@ class WebSocketService {
   }
 
   private scheduleReconnect(): void {
+    if (!this.shouldReconnect || !apiClient.hasSignedSession()) return;
     if (this.reconnectTimeout) return;
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
       console.log('[WebSocketService] Max reconnect attempts reached. Resetting counter for next reconnect attempt.');
