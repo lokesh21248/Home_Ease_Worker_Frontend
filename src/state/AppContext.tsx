@@ -925,58 +925,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const acceptJob = async (jobId: string) => {
     const job = jobRequests.find((j) => j.id === jobId || j.bookingId === jobId);
-    if (!job) return;
-
-    // Real Booking UUID: Always use the bookingId from the accepted dispatch
+    if (!job) throw new Error('Booking request not found or no longer available.');
     const bId = resolveBookingUuid(job.bookingId, job.id, jobId);
-
-    const acceptedJob: Job = {
-      ...job,
-      id: bId,
-      bookingId: bId,
-      status: 'accepted',
-      timeline: {
-        ...job.timeline,
-        acceptedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      },
-    };
-
-    setJobRequests((prev) => prev.filter((j) => j.id !== jobId && j.bookingId !== jobId));
-    setActiveJob(acceptedJob);
-    alertFeedbackService.playSuccessFeedback();
-    setActiveBannerAlert(`🎉 Job #${job.jobId} accepted! Navigate to customer location.`);
-
-    addNotification({
-      title: '✅ Job Accepted',
-      body: `You accepted booking #${job.jobId} for ${job.customer.name}`,
-      type: 'job',
-      jobId: bId,
-    });
-
-    // End-to-end Backend Job Accept (POST /workers/bookings/{bookingId}/accept)
+    if (activeJob && resolveBookingUuid(activeJob.bookingId, activeJob.id) !== bId) {
+      throw new Error('Complete or resolve your active job before accepting another.');
+    }
+    // Server must atomically assign the worker before the app displays success.
     try {
-      const resp = await workerApiService.acceptBooking(bId);
-      if (resp) {
-        setActiveJob((prev) =>
-          prev
-            ? {
-                ...prev,
-                bookingId: resp.bookingId || prev.bookingId || bId,
-                totalAmount: resp.totalAmount || prev.totalAmount,
-                price: resp.totalAmount || prev.price,
-              }
-            : null
-        );
-      }
-      fetchSchedules().catch(() => {});
+      const accepted = await workerApiService.acceptBooking(bId);
+      const acceptedJob: Job = {
+        ...job,
+        id: bId,
+        bookingId: accepted?.bookingId || bId,
+        status: 'accepted',
+        totalAmount: accepted?.totalAmount ?? job.totalAmount,
+        price: accepted?.totalAmount ?? job.price,
+        timeline: {
+          ...job.timeline,
+          acceptedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      };
+      setJobRequests((prev) => prev.filter((j) => j.id !== jobId && j.bookingId !== jobId));
+      setActiveJob(acceptedJob);
+      alertFeedbackService.playSuccessFeedback();
+      setActiveBannerAlert(`Booking #${job.jobId} accepted. Start travelling when ready.`);
+      addNotification({
+        title: 'Booking accepted',
+        body: `Your ${job.serviceName} booking was accepted.`,
+        type: 'job',
+        jobId: bId,
+      });
+      void fetchSchedules().catch(() => {});
     } catch (err: any) {
-      console.warn('[AppContext] acceptJob backend sync error:', err);
-      const isConflict = err?.status === 409 || err?.isConflict || err?.response?.status === 409;
-      const errorMsg = isConflict ? "Another partner accepted this job faster." : (err?.response?.data?.message || err?.message || "Failed to accept booking.");
-      setActiveJob(null);
-      setJobRequests((prev) => [job, ...prev.filter((j) => j.id !== jobId && j.bookingId !== jobId)]);
-      setActiveBannerAlert(isConflict ? "⚠️ Job Taken: Another partner accepted this request faster." : `⚠️ Booking Conflict: ${errorMsg}`);
-      alertFeedbackService.playTouchFeedback("heavy");
+      const conflict = err?.status === 409 || err?.response?.status === 409;
+      const errorMsg = conflict
+        ? 'Another worker has already accepted this booking.'
+        : (err?.response?.data?.message || err?.message || 'Could not accept booking.');
+      setActiveBannerAlert(errorMsg);
+      alertFeedbackService.playTouchFeedback('heavy');
       throw err;
     }
   };
