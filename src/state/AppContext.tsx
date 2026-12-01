@@ -295,6 +295,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setWorker((prev) => ({
           ...prev,
           id: workerId || prev.id,
+          userId: profile.userId || prev.userId,
           name: fullName,
           phone,
           email,
@@ -498,9 +499,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Real-time WebSocket Order Subscription
   useEffect(() => {
-    const targetUserId = apiClient.getUserId() || worker.userId || worker.id || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    if (targetUserId) {
-      webSocketService.connect(targetUserId, worker.id);
+    const targetUserId = apiClient.getUserId();
+    if (apiClient.hasSignedSession()) {
+      // Do not subscribe using placeholder/cached identities from another worker.
+      const verifiedWorkerId = worker.userId === targetUserId ? worker.id : undefined;
+      webSocketService.connect(targetUserId, verifiedWorkerId);
     }
 
     const unsubWs = webSocketService.onNewJobRequest((payload) => {
@@ -688,7 +691,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveBannerAlert(err?.message || 'Online, but your GPS is not yet discoverable by dispatch.');
           throw err;
         }
-        webSocketService.connect(apiClient.getUserId(), worker.id);
+        webSocketService.connect(apiClient.getUserId(), worker.userId === apiClient.getUserId() ? worker.id : undefined);
         void fetchJobRequests().catch(() => {});
       } else {
         locationService.stopLiveTracking();
