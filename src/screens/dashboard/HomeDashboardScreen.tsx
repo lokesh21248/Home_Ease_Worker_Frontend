@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   ScrollView,
   RefreshControl,
   Alert,
+  Linking,
   TouchableOpacity,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -15,9 +16,12 @@ import { useFocusEffect } from 'expo-router';
 import { useAppNavigation as useNavigation } from '../../navigation/useAppNavigation';
 import { colors } from '../../theme/colors';
 import { borderRadius, shadows, spacing } from '../../theme/spacing';
+import { typography } from '../../theme/typography';
 import { useApp } from '../../state/AppContext';
 import { resolveBookingUuid } from '../../utils/uuid';
 import { openTurnByTurnNavigation } from '../../utils/navigationHelper';
+import { locationService } from '../../services/locationService';
+import { describeAvailability, headerLocationText } from '../../services/workerEligibility';
 import { Job, JobStatus } from '../../types';
 
 import { PartnerHeader } from '../../components/PartnerHeader';
@@ -41,6 +45,7 @@ const WORKER_NEXT_STEP: Record<JobStatus, string> = {
 export const HomeDashboardScreen: React.FC = () => {
   const navigation = useNavigation();
   const {
+    isAuthenticated,
     worker,
     toggleOnlineStatus,
     jobRequests,
@@ -58,19 +63,50 @@ export const HomeDashboardScreen: React.FC = () => {
     locationData,
     refreshLocation,
     dashboardMetrics,
+    eligibility,
+    refreshEligibility,
   } = useApp();
 
   const [refreshing, setRefreshing] = useState(false);
   const [acceptingJobId, setAcceptingJobId] = useState<string | null>(null);
-  const isOnline = worker.availability.isOnline;
+
+  // Everything about availability on this screen comes from the BACKEND's eligibility verdict. A flag cached on the
+  // phone, or a comparison of IDs, never decides "Online" or "Complete setup".
+  const availability = describeAvailability(eligibility);
+  const isOnline = availability.switchOn;
+  const SETUP_CODES = ['KYC_NOT_VERIFIED', 'NO_SERVICES', 'NO_WORKING_PINCODES'];
+  const setupMissing = availability.missing.filter((m) => SETUP_CODES.includes(m.code));
+  const needsPartnerSetup = setupMissing.length > 0;
+
+  const handleAvailabilityAction = useCallback(
+    async (kind: 'ENABLE_LOCATION' | 'COMPLETE_SETUP') => {
+      if (kind === 'COMPLETE_SETUP') {
+        navigation.navigate('CreateAccount', { phoneNumber: worker.phone || '' });
+        return;
+      }
+      // ENABLE_LOCATION: show the system prompt when possible; if it was refused for good, open device settings.
+      const granted = await locationService.requestPermission().catch(() => false);
+      if (!granted) {
+        await Linking.openSettings().catch(() => {});
+      }
+      await refreshLocation().catch(() => {});
+      await refreshEligibility();
+    },
+    [navigation, worker.phone, refreshLocation, refreshEligibility]
+  );
+
+  // The fetchers are new functions on every provider render, so depending on them here
+  // would re-run the effect after each fetch and request continuously. Refresh once per focus.
+  const fetchersRef = useRef({ fetchJobRequests, fetchAllScheduleSlots });
+  useEffect(() => {
+    fetchersRef.current = { fetchJobRequests, fetchAllScheduleSlots };
+  });
 
   useFocusEffect(
     useCallback(() => {
-      fetchJobRequests().catch(() => {});
-      if (typeof fetchAllScheduleSlots === 'function') {
-        fetchAllScheduleSlots().catch(() => {});
-      }
-    }, [fetchJobRequests, fetchAllScheduleSlots])
+      fetchersRef.current.fetchJobRequests().catch(() => {});
+      fetchersRef.current.fetchAllScheduleSlots?.().catch(() => {});
+    }, [])
   );
 
   const openActiveJob = (job: Job) => {
@@ -144,8 +180,8 @@ export const HomeDashboardScreen: React.FC = () => {
         partnerName={worker.name || 'Service Partner'}
         avatarUrl={worker.photoUri}
         isVerified={worker.isVerified === true}
-        locality={locationData.locality || 'Location not available'}
-        isOnline={isOnline}
+        locality={headerLocationText(eligibility, locationData.locality)}
+        isOnline={eligibility?.readyForBookings === true}
         unreadCount={unreadNotificationsCount}
         onPressNotifications={() => navigation.navigate('Notifications')}
         onPressProfile={() => navigation.navigate('MainTabs', { screen: 'ProfileTab' })}
@@ -181,11 +217,76 @@ export const HomeDashboardScreen: React.FC = () => {
         <Text style={styles.pageHeading}>Your work today</Text>
         <Text style={styles.pageSubtitle}>Go online, accept a booking, and follow each step.</Text>
 
+        {!isAuthenticated ? (
+          <View style={[styles.setupBannerCard, styles.sectionSpacing]}>
+            <View style={styles.setupBannerHeader}>
+              <View style={styles.setupBannerIconBox}>
+                <Ionicons name="shield-checkmark-outline" size={20} color={colors.warning} />
+              </View>
+              <View style={styles.setupBannerTextWrap}>
+                <Text style={styles.setupBannerTitle}>Sign In with OTP to Start</Text>
+                <Text style={styles.setupBannerDesc}>
+                  Verify your mobile number via OTP to set up your partner profile and accept jobs.
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={styles.setupBannerButton}
+              activeOpacity={0.85}
+              onPress={() => navigation.navigate('Login')}
+            >
+              <Text style={styles.setupBannerButtonText}>Sign In with OTP</Text>
+              <Ionicons name="arrow-forward" size={16} color={colors.textInverse} />
+            </TouchableOpacity>
+          </View>
+        ) : needsPartnerSetup ? (
+          <View style={[styles.setupBannerCard, styles.sectionSpacing]}>
+            <View style={styles.setupBannerHeader}>
+              <View style={styles.setupBannerIconBox}>
+                <Ionicons name="shield-checkmark-outline" size={20} color={colors.warning} />
+              </View>
+              <View style={styles.setupBannerTextWrap}>
+                <Text style={styles.setupBannerTitle}>Finish your partner setup</Text>
+                <Text style={styles.setupBannerDesc}>
+                  {setupMissing.map((m) => m.message).join(' ')}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={styles.setupBannerButton}
+              activeOpacity={0.85}
+              onPress={() =>
+                navigation.navigate('CreateAccount', {
+                  phoneNumber: worker.phone || '',
+                })
+              }
+            >
+              <Text style={styles.setupBannerButtonText}>Complete Partner Setup</Text>
+              <Ionicons name="arrow-forward" size={16} color={colors.textInverse} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {/* 2. Availability Switch (Online / Offline) */}
         <AvailabilityToggle
-          isOnline={isOnline}
+          view={availability}
           onToggle={toggleOnlineStatus}
           style={styles.sectionSpacing}
         />
+        {availability.action ? (
+          // The fix for whatever the backend says is missing ("Enable location" / "Complete setup"). It sits beside the
+          // availability card, which keeps the switch as that card's only touch target.
+          <TouchableOpacity
+            style={[styles.setupBannerButton, styles.sectionSpacing, { alignSelf: 'flex-start' }]}
+            activeOpacity={0.85}
+            onPress={() => void handleAvailabilityAction(availability.action!.kind)}
+            accessibilityRole="button"
+            accessibilityLabel={availability.action.label}
+          >
+            <Text style={styles.setupBannerButtonText}>{availability.action.label}</Text>
+            <Ionicons name="arrow-forward" size={16} color={colors.textInverse} />
+          </TouchableOpacity>
+        ) : null}
 
         {activeJob ? (
           <View style={styles.sectionSpacing}>
@@ -460,6 +561,58 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textPrimary,
     marginHorizontal: spacing.sm,
+  },
+  setupBannerCard: {
+    backgroundColor: colors.surface,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.warning,
+    padding: spacing.md,
+    ...shadows.sm,
+  },
+  setupBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: spacing.md,
+  },
+  setupBannerIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.warningLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: spacing.sm,
+  },
+  setupBannerTextWrap: {
+    flex: 1,
+  },
+  setupBannerTitle: {
+    fontSize: typography.fontSize.md,
+    fontFamily: typography.fontFamily.bold,
+    color: colors.textPrimary,
+    marginBottom: 2,
+  },
+  setupBannerDesc: {
+    fontSize: typography.fontSize.xs,
+    fontFamily: typography.fontFamily.regular,
+    color: colors.textSecondary,
+    lineHeight: 18,
+  },
+  setupBannerButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary,
+    borderRadius: borderRadius.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    gap: 6,
+  },
+  setupBannerButtonText: {
+    fontSize: typography.fontSize.sm,
+    fontFamily: typography.fontFamily.semiBold,
+    color: colors.textInverse,
   },
 });
 

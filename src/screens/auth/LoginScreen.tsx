@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -19,26 +19,15 @@ import { typography } from '../../theme/typography';
 import { PremiumCard } from '../../components/PremiumCard';
 import { PrimaryButton } from '../../components/PrimaryButton';
 import { workerApiService } from '../../api/workerApiService';
-import { useApp } from '../../state/AppContext';
-import { apiClient } from '../../api/client';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Login'>;
 
 export const LoginScreen: React.FC<Props> = ({ navigation }) => {
-  const { setIsAuthenticated } = useApp();
   const [countryCode] = useState('+91');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-
-  const handleSkipAuth = () => {
-    setIsAuthenticated(true);
-    apiClient.setUserId('1270d52d-9f4e-4399-9a80-15cab07f1763');
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'MainTabs' }],
-    });
-  };
+  const phoneInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const handleContinue = async () => {
     setError('');
@@ -74,6 +63,17 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
     }
   };
 
+  // New partners must verify their phone with OTP first so the backend issues a JWT/userId before onboarding.
+  const handleRegisterNewPartner = () => {
+    const cleanNumber = phoneNumber.replace(/\D/g, '');
+    if (cleanNumber.length === 10) {
+      handleContinue();
+      return;
+    }
+    setError('Enter your 10-digit mobile number above to verify via OTP and register as a partner.');
+    phoneInputRef.current?.focus();
+  };
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <KeyboardAvoidingView
@@ -106,6 +106,7 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
 
               {/* Mobile Number Input */}
               <TextInput
+                ref={phoneInputRef}
                 placeholder="98765 43210"
                 placeholderTextColor={colors.textSecondary}
                 value={phoneNumber}
@@ -131,15 +132,6 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
               style={styles.continueBtn}
             />
 
-            <TouchableOpacity
-              style={styles.skipAuthBtn}
-              onPress={handleSkipAuth}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="flash-outline" size={16} color={colors.primary} />
-              <Text style={styles.skipAuthBtnText}>Skip Authentication & Enter Dashboard</Text>
-            </TouchableOpacity>
-
             <View style={styles.termsBox}>
               <Text style={styles.termsText}>
                 By signing in, you agree to our{' '}
@@ -153,7 +145,7 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
           <View style={styles.registerFooter}>
             <Text style={styles.registerText}>Want to register a new trade account?</Text>
             <TouchableOpacity
-              onPress={() => navigation.navigate('CreateAccount', { phoneNumber })}
+              onPress={handleRegisterNewPartner}
               activeOpacity={0.7}
             >
               <Text style={styles.registerLink}>Register as New Partner</Text>
@@ -253,24 +245,6 @@ const styles = StyleSheet.create({
   },
   continueBtn: {
     marginTop: spacing.lg,
-  },
-  skipAuthBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: spacing.md,
-    paddingVertical: 12,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.primaryLight,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  skipAuthBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.primary,
   },
   termsBox: {
     marginTop: spacing.md,

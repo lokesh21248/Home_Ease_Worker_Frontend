@@ -46,42 +46,51 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
     }
   };
 
-  const handleSimulateUpload = async (doc: DocumentItem) => {
+  const [uploadError, setUploadError] = useState<string>('');
+
+  const handleDocumentUpload = async (doc: DocumentItem) => {
+    setUploadError('');
+    const existingRemoteUri =
+      doc.type === 'pan'
+        ? worker.panDocUrl
+        : doc.type === 'aadhaar'
+          ? worker.aadhaarDocUrl
+          : worker.photoUri;
+
+    if (!existingRemoteUri || existingRemoteUri.startsWith('file://mock')) {
+      setUploadError(
+        `No local ${doc.title} file is attached yet. Once your document file is selected or uploaded via verification, it will appear here.`
+      );
+      return;
+    }
+
     setUploadingDocId(doc.id);
     setUploadProgress(20);
-
-    const workerId = worker.id || '';
-    let uploadedUrl = '';
+    const workerId = worker.id || worker.userId || '';
 
     try {
       setUploadProgress(50);
+      let uploadedUrl = '';
       if (doc.type === 'pan') {
-        const res = await workerApiService.uploadPanDocument(workerId, 'file://mock/pan.png');
+        const res = await workerApiService.uploadPanDocument(workerId, existingRemoteUri);
         uploadedUrl = res.url;
         updateWorkerProfile({ panDocUrl: uploadedUrl });
       } else if (doc.type === 'aadhaar') {
-        const res = await workerApiService.uploadAadhaarDocument(workerId, 'file://mock/aadhaar.png');
+        const res = await workerApiService.uploadAadhaarDocument(workerId, existingRemoteUri);
         uploadedUrl = res.url;
         updateWorkerProfile({ aadhaarDocUrl: uploadedUrl });
       } else {
-        const res = await workerApiService.uploadWorkerProfilePhoto(workerId, 'file://mock/avatar.png');
+        const res = await workerApiService.uploadWorkerProfilePhoto(workerId, existingRemoteUri);
         uploadedUrl = res.url;
+        updateWorkerProfile({ photoUri: uploadedUrl });
       }
-      setUploadProgress(90);
-    } catch (err: any) {
-      console.warn('[DocumentUpload] Upload notice:', err?.message);
-      const shortId = workerId.slice(0, 8);
-      uploadedUrl =
-        doc.type === 'pan'
-          ? `https://storage.homeease.in/worker-kyc/pan-docs/${shortId}_pan.png`
-          : `https://storage.homeease.in/worker-kyc/aadhaar-docs/${shortId}_aadhaar.png`;
-    }
-
-    setTimeout(() => {
-      uploadDocument(doc.id, `${doc.type}_scanned_document.pdf`, uploadedUrl);
+      uploadDocument(doc.id, `${doc.type}_document`, uploadedUrl);
       setUploadProgress(100);
+    } catch (err: any) {
+      setUploadError(err?.message || `Failed to upload ${doc.title}. Please try again.`);
+    } finally {
       setUploadingDocId(null);
-    }, 400);
+    }
   };
 
   const handleContinue = () => {
@@ -216,12 +225,16 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
                 </View>
               ) : null}
 
+              {uploadError ? (
+                <Text style={{ fontSize: 12, color: colors.danger, marginTop: 8 }}>{uploadError}</Text>
+              ) : null}
+
               {/* Action Buttons */}
               <View style={styles.docActionRow}>
                 <TouchableOpacity
                   activeOpacity={0.7}
                   disabled={isCurrentUploading}
-                  onPress={() => handleSimulateUpload(doc)}
+                  onPress={() => handleDocumentUpload(doc)}
                   style={[styles.uploadButton, isCurrentUploading && { opacity: 0.5 }]}
                 >
                   <Ionicons

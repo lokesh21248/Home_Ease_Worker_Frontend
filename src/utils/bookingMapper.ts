@@ -5,6 +5,18 @@ import { Job } from '../types';
  * into a typed Job object for AppContext.tsx and UI components.
  * Guarantees that job.id and job.bookingId are BOTH the real Booking UUID without dummy/mock fallbacks.
  */
+/** Backend PaymentMode (COD / UPI / CARD / NET_BANKING) or an already-friendly label -> the app's wording. */
+export function normalizePaymentMode(raw: unknown): Job['paymentMode'] {
+  const value = String(raw ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (!value) return undefined as unknown as Job['paymentMode'];
+  if (value === 'COD' || value === 'CASH' || value === 'CASH_ON_DELIVERY') return 'Cash on Delivery';
+  if (value === 'UPI' || value === 'UPI_AT_DESTINATION') return 'UPI at Destination';
+  if (value === 'CARD' || value === 'NET_BANKING' || value === 'ONLINE' || value === 'ONLINE_PRE_PAID' || value === 'ONLINE_PREPAID') {
+    return 'Online Pre-paid';
+  }
+  return undefined as unknown as Job['paymentMode'];
+}
+
 export const mapBackendBookingToJob = (item: any): Job => {
   const bookingId = item.bookingId || item.id || '';
   const totalAmount = Number(item.totalAmount ?? item.price ?? 0);
@@ -114,7 +126,9 @@ export const mapBackendBookingToJob = (item: any): Job => {
     pinCode: undefined, // Never exposed to worker frontend; worker must obtain it manually from customer
     subServices: item.subServices || [],
     instructions: item.instructions || item.cancellationReason || '',
-    paymentMode: item.paymentMethod || item.paymentMode || 'Online Payment',
+    // What the customer chose, as the backend says it. When the backend did not say, it is NOT guessed (the old
+    // fallback 'Online Payment' told partners to expect an online payment for cash-on-delivery bookings).
+    paymentMode: normalizePaymentMode(item.paymentMethod || item.paymentMode),
     paymentStatus: item.paymentStatus || 'PENDING',
     estimatedDuration: item.estimatedDuration || '1 hr',
     timeline: item.timeline || {},

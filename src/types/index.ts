@@ -35,9 +35,16 @@ export interface SubService {
 export interface ServiceCategory {
   id: string;
   name: string;
+  slug?: string;
   icon: string;
+  imageUrl?: string;
   description: string;
+  shortDescription?: string;
   basePrice: number;
+  estimatedMinutes?: number;
+  pricingType?: 'FIXED' | 'STARTING_FROM' | 'HOURLY' | 'PER_UNIT';
+  bookingTypes?: string[];
+  defaultSubServiceId?: string;
   selected?: boolean;
   subServices?: SubService[];
 }

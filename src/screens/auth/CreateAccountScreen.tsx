@@ -21,7 +21,8 @@ import { PrimaryButton } from '../../components/PrimaryButton';
 import Input from '../../components/Input';
 import { useApp } from '../../state/AppContext';
 import { workerApiService } from '../../api/workerApiService';
-import { safeGoBack } from '../../utils/navigationHelper';
+import { apiClient } from '../../api/client';
+import { isAuthRequiredError, promptOtpLogin, requireOtpSessionOrRedirect, safeGoBack } from '../../utils/navigationHelper';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'CreateAccount'>;
 
@@ -54,6 +55,17 @@ export const CreateAccountScreen: React.FC<Props> = ({ navigation, route }) => {
   const handleContinue = async () => {
     if (!validate()) return;
 
+    const hasSession = apiClient.hasSignedSession() && Boolean(apiClient.getUserId());
+    if (
+      !requireOtpSessionOrRedirect(
+        hasSession,
+        navigation,
+        'Please sign in with your mobile number and OTP before creating your partner profile.'
+      )
+    ) {
+      return;
+    }
+
     const payload = {
       fullName: fullName.trim(),
       phoneNumber: phoneNumber.trim(),
@@ -74,6 +86,14 @@ export const CreateAccountScreen: React.FC<Props> = ({ navigation, route }) => {
     try {
       await workerApiService.registerWorker(payload);
     } catch (err: any) {
+      if (isAuthRequiredError(err)) {
+        promptOtpLogin(
+          navigation,
+          'OTP Session Required',
+          'Your OTP session is missing or expired. Please sign in with OTP to continue.'
+        );
+        return;
+      }
       console.warn('[CreateAccount] Register API sync notice:', err?.message);
     }
 

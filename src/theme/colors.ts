@@ -14,17 +14,17 @@
  */
 
 export const colors = {
-  // Brand Blue System
-  primary: '#0052FF',         // Primary Action Blue
-  primaryDark: '#003ECC',     // Rich Deep Blue
-  primaryLight: '#3374FF',    // Lighter Accent Blue
-  primarySoft: '#EAF1FF',     // Soft Blue Container / Pill background
+  // Brand Blue System (#155EEF & White)
+  primary: '#155EEF',         // Primary Action Blue
+  primaryDark: '#0F46C4',     // Rich Deep Blue
+  primaryLight: '#EFF4FF',    // Soft Blue Container / Active tint
+  primarySoft: '#EFF4FF',     // Soft Blue Container / Pill background
   primaryLighter: '#F4F7FC',  // Canvas Background
-  secondary: '#EAF1FF',       // Secondary Surface / Accents
+  secondary: '#EFF4FF',       // Secondary Surface / Accents
 
   // Neutral Backgrounds & Cards
-  background: '#F4F7FC',      // Premium Minimal Background Canvas
-  secondaryBackground: '#EAEFF8', // Secondary Background tint
+  background: '#F8FAFC',      // Clean Neutral Background Canvas
+  secondaryBackground: '#EFF4FF', // Secondary Background tint
   surface: '#FFFFFF',         // Card & Sheet Background
   card: '#FFFFFF',            // Explicit Card Surface
   surfaceAlt: '#F4F7FC',      // Input & Pill secondary background
@@ -32,10 +32,10 @@ export const colors = {
 
   // Typography
   textPrimary: '#101B35',     // Primary Text (Deep Navy)
-  textSecondary: '#718096',   // Secondary Text (Slate / Muted caption)
-  textMuted: '#A0AEC0',       // Inactive icons & placeholders
+  textSecondary: '#475569',   // Secondary Text (Slate)
+  textMuted: '#94A3B8',       // Inactive icons & placeholders
   textInverse: '#FFFFFF',     // White text on dark/blue buttons
-  textPrimaryBlue: '#0052FF', // Blue accented text
+  textPrimaryBlue: '#155EEF', // Blue accented text
 
   // Borders & Dividers
   border: '#E6EBF3',          // Subtle card & item borders

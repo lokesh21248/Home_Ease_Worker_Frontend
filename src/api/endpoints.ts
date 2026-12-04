@@ -23,6 +23,7 @@ export const API_ENDPOINTS = {
   WORKER: {
     REGISTER_KYC: '/workers/register-kyc',
     STATUS: '/workers/status', // Online / Offline toggle
+    ELIGIBILITY: '/workers/eligibility', // The backend's verdict: can this partner receive bookings, and what is missing
     LOCATION: '/workers/location', // GPS location heartbeat ping (Main backend)
     STREAM_PING: '/workers/stream/ping', // High-frequency Redis GEO telemetry ping (Phase 3)
     EARNINGS: '/workers/earnings', // Earnings & Settlement summary

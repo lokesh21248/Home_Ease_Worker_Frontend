@@ -27,6 +27,7 @@ import { SecondaryButton } from '../../components/SecondaryButton';
 import { EmptyState } from '../../components/EmptyState';
 import { SkeletonCardList } from '../../components/LoadingSkeleton';
 import { ScheduledBookingCard } from '../../components/ScheduledBookingCard';
+import { addDaysToKey, formatIstTime, scheduledDateKey, summarizeWorkingHours, todayIstKey } from '../../utils/schedule';
 
 type FilterType = 'all' | 'today' | 'tomorrow' | 'upcoming' | 'completed' | 'cancelled';
 
@@ -36,8 +37,10 @@ export const SlotsScreen: React.FC = () => {
   const {
     allScheduleSlots = [],
     fetchAllScheduleSlots,
+    fetchAvailabilityData,
+    availabilityError,
+    slotsError,
     updateSlotStatus,
-    setSlotAvailability,
     weeklySchedule,
     timeOffList,
     addWorkerTimeOff,
@@ -47,9 +50,8 @@ export const SlotsScreen: React.FC = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<FilterType>('all');
   const [loading, setLoading] = useState(true);
-  const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
-  );
+  // Dates are India calendar days (IST), never the phone's own time zone and never a UTC date.
+  const [selectedDate, setSelectedDate] = useState<string>(todayIstKey());
 
   // Time-off Modal State
   const [isTimeOffModalOpen, setIsTimeOffModalOpen] = useState(false);
@@ -58,9 +60,11 @@ export const SlotsScreen: React.FC = () => {
   const loadData = async () => {
     try {
       setLoading(true);
-      if (typeof fetchAllScheduleSlots === 'function') {
-        await fetchAllScheduleSlots();
-      }
+      // Both loaders record their own failure (slotsError / availabilityError); neither is swallowed into "empty".
+      await Promise.all([
+        typeof fetchAllScheduleSlots === 'function' ? fetchAllScheduleSlots() : Promise.resolve(),
+        typeof fetchAvailabilityData === 'function' ? fetchAvailabilityData() : Promise.resolve(),
+      ]);
     } catch (err) {
       console.warn('[SlotsScreen] loadData error:', err);
     } finally {
@@ -82,22 +86,19 @@ export const SlotsScreen: React.FC = () => {
   const filteredSlots = useMemo(() => {
     const list = Array.isArray(allScheduleSlots) ? allScheduleSlots : [];
 
+    const todayKey = todayIstKey();
     return list.filter((slot) => {
-      const slotDate = slot.scheduledAt?.split('T')[0] || '';
+      // The India calendar day of the booking (a UTC "...Z" time after 18:30 UTC belongs to the NEXT IST day).
+      const slotDate = scheduledDateKey(slot.scheduledAt);
 
       if (filter === 'today') {
-        const todayStr = new Date().toISOString().split('T')[0];
-        return slotDate === todayStr;
+        return slotDate === todayKey;
       }
       if (filter === 'tomorrow') {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        const tomorrowStr = tomorrow.toISOString().split('T')[0];
-        return slotDate === tomorrowStr;
+        return slotDate === addDaysToKey(todayKey, 1);
       }
       if (filter === 'upcoming') {
-        const todayStr = new Date().toISOString().split('T')[0];
-        return slotDate > todayStr;
+        return slotDate > todayKey;
       }
       if (filter === 'completed') {
         return slot.status?.toUpperCase() === 'COMPLETED';
@@ -113,37 +114,59 @@ export const SlotsScreen: React.FC = () => {
     });
   }, [allScheduleSlots, filter, selectedDate]);
 
-  const handleToggleSlot = (slot: WorkerScheduleSlot) => {
-    const currentAvailable = slot.isAvailable ?? true;
-    const nextState = !currentAvailable;
-    const targetKey = slot.bookingId || slot.scheduledAt || '';
-    if (targetKey) {
-      setSlotAvailability(targetKey, nextState);
+  // The time-off entry (blocked dates, from the backend) that covers a given India calendar day, if any.
+  const timeOffCovering = (dateKey: string) =>
+    (Array.isArray(timeOffList) ? timeOffList : []).find(
+      (t: any) => t?.startDate && t?.endDate && String(t.startDate) <= dateKey && dateKey <= String(t.endDate)
+    );
+
+  // Open slots can only be blocked or unblocked a whole day at a time, through the REAL time-off API. (The old buttons
+  // only flipped a flag in memory and marked the slot CANCELLED: the backend never knew, so bookings still arrived.)
+  const handleBlockOrUnblockDay = (slot: WorkerScheduleSlot) => {
+    const dateKey = scheduledDateKey(slot.scheduledAt) || selectedDate;
+    const existing = timeOffCovering(dateKey);
+    if (existing) {
+      Alert.alert('Unblock this day?', `You will receive bookings on ${dateKey} again.`, [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Unblock',
+          onPress: async () => {
+            const ok = await deleteWorkerTimeOff(String((existing as any).id));
+            if (!ok) Alert.alert('Not unblocked', "We couldn't update your schedule. Check your connection and try again.");
+          },
+        },
+      ]);
+      return;
     }
+    Alert.alert('Block this day?', `You will not receive new bookings on ${dateKey}.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Block day',
+        style: 'destructive',
+        onPress: async () => {
+          const ok = await addWorkerTimeOff(dateKey, dateKey, 'Blocked from schedule');
+          if (!ok) Alert.alert('Not blocked', "We couldn't update your schedule. Check your connection and try again.");
+        },
+      },
+    ]);
   };
 
   const handleAddTimeOff = async () => {
-    try {
-      await addWorkerTimeOff(selectedDate, selectedDate, timeOffReason);
+    // addWorkerTimeOff reports success as a boolean: only a confirmed save is announced as saved.
+    const ok = await addWorkerTimeOff(selectedDate, selectedDate, timeOffReason).catch(() => false);
+    if (ok) {
       setIsTimeOffModalOpen(false);
       Alert.alert('Time Off Saved', `Marked ${selectedDate} as unavailable.`);
-    } catch (e: any) {
-      Alert.alert('Notice', 'Unable to record time off.');
+    } else {
+      Alert.alert('Time off not saved', "We couldn't reach HomeEase to block this date. Please try again.");
     }
   };
 
-  const formatSlotTime = (timeStr?: string) => {
-    if (!timeStr) return '09:00 AM - 10:00 AM';
-    try {
-      if (timeStr.includes('T')) {
-        const d = new Date(timeStr);
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      }
-      return timeStr;
-    } catch {
-      return timeStr;
-    }
-  };
+  // IST, from the booking's own time. When the backend gave no time, say so: never invent "09:00 AM - 10:00 AM".
+  const formatSlotTime = (timeStr?: string) => formatIstTime(timeStr) || (timeStr && !timeStr.includes('T') ? timeStr : 'Time not set');
+
+  const workingHoursSummary = summarizeWorkingHours(weeklySchedule as any);
+  const loadError = slotsError || availabilityError;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -190,7 +213,10 @@ export const SlotsScreen: React.FC = () => {
             </View>
             <View style={styles.whTextCol}>
               <Text style={styles.whTitle}>Regular Working Hours</Text>
-              <Text style={styles.whSub}>Mon - Sat • 08:00 AM - 08:00 PM</Text>
+              <Text style={styles.whSub}>
+                {workingHoursSummary
+                  ?? (availabilityError ? "Couldn't load your hours" : loading ? 'Loading…' : 'No working hours set')}
+              </Text>
             </View>
             <TouchableOpacity
               activeOpacity={0.7}
@@ -229,9 +255,23 @@ export const SlotsScreen: React.FC = () => {
           badge={filteredSlots.length}
         />
 
+        {!loading && loadError ? (
+          <PremiumCard style={styles.emptyCardWrap}>
+            <EmptyState
+              iconName="alert-circle-outline"
+              title="Couldn't load your schedule"
+              description={`${loadError} Check your connection and try again.`}
+              actionTitle="Retry"
+              onActionPress={() => {
+                void loadData();
+              }}
+            />
+          </PremiumCard>
+        ) : null}
+
         {loading ? (
           <SkeletonCardList count={3} />
-        ) : filteredSlots.length === 0 ? (
+        ) : slotsError && filteredSlots.length === 0 ? null : filteredSlots.length === 0 ? (
           <PremiumCard style={styles.emptyCardWrap}>
             <EmptyState
               iconName="calendar-outline"
@@ -305,10 +345,10 @@ export const SlotsScreen: React.FC = () => {
                   <TouchableOpacity
                     activeOpacity={0.7}
                     style={[styles.toggleSlotBtn, !isAvailable && styles.toggleSlotBtnEnable]}
-                    onPress={() => handleToggleSlot(slot)}
+                    onPress={() => handleBlockOrUnblockDay(slot)}
                   >
                     <Text style={[styles.toggleSlotBtnText, !isAvailable && styles.toggleSlotBtnTextEnable]}>
-                      {isAvailable ? 'Block Slot' : 'Make Available'}
+                      {timeOffCovering(scheduledDateKey(slot.scheduledAt) || selectedDate) ? 'Unblock day' : 'Block day'}
                     </Text>
                   </TouchableOpacity>
                 </View>

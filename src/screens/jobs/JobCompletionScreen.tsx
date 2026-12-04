@@ -23,6 +23,7 @@ import { PrimaryButton } from '../../components/PrimaryButton';
 import { SecondaryButton } from '../../components/SecondaryButton';
 import { useApp } from '../../state/AppContext';
 import { safeGoBack } from '../../utils/navigationHelper';
+import { DEV_TEST_PROOF, checkProofs, isDevTestProof } from '../../services/jobProof';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'JobCompletion'>;
 
@@ -56,10 +57,57 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const [beforeImage, setBeforeImage] = useState<string | null>(null);
   const [afterImage, setAfterImage] = useState<string | null>(null);
-  const [hasSignature, setHasSignature] = useState<boolean>(false);
   const [workNotes, setWorkNotes] = useState<string>('');
   const [showSuccessModal, setShowSuccessModal] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  // Take a REAL photo with the device camera. Tapping a photo that is already attached clears it again.
+  // No stock picture is ever substituted. (The previous version set a hard-coded Unsplash URL on tap and filled in
+  // stock URLs for anything missing at submit, so the "required" proof was never required and the server was handed
+  // pictures of someone else's work.)
+  const capturePhoto = async (which: 'before' | 'after') => {
+    const current = which === 'before' ? beforeImage : afterImage;
+    const set = which === 'before' ? setBeforeImage : setAfterImage;
+    if (current) {
+      set(null);
+      return;
+    }
+    let picker: any = null;
+    try {
+      // Loaded lazily: a build made before the camera module was added reports it as unavailable instead of crashing.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      picker = require('expo-image-picker');
+    } catch {
+      picker = null;
+    }
+    if (picker?.launchCameraAsync && picker?.requestCameraPermissionsAsync) {
+      try {
+        const permission = await picker.requestCameraPermissionsAsync();
+        if (!permission?.granted) {
+          Alert.alert('Camera permission needed', 'Allow camera access in your phone settings to attach proof photos.');
+          return;
+        }
+        const result = await picker.launchCameraAsync({ quality: 0.6, allowsEditing: false });
+        const uri = result && !result.canceled ? result.assets?.[0]?.uri : undefined;
+        if (uri) set(uri);
+      } catch (err: any) {
+        Alert.alert('Camera unavailable', err?.message || 'Could not open the camera. Please try again.');
+      }
+      return;
+    }
+    if (__DEV__) {
+      Alert.alert(
+        'Camera module not in this build',
+        'This development build was made without the camera. Attach a clearly marked TEST image instead? It is not uploaded and is not evidence.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Use test image', onPress: () => set(DEV_TEST_PROOF) },
+        ]
+      );
+      return;
+    }
+    Alert.alert('Camera unavailable', 'This version of the app cannot take photos. Please update the app.');
+  };
 
   const handleSubmit = async () => {
     if (remainingDue > 0 && !hasConfirmedCollection) {
@@ -79,16 +127,20 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
       return;
     }
 
-    const finalBefore = beforeImage || 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=400';
-    const finalAfter = afterImage || 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?w=400';
+    // Both proofs must be real photos from this device (a development build may use the labelled test marker).
+    const proofs = checkProofs(beforeImage, afterImage, __DEV__);
+    if (!proofs.ok) {
+      Alert.alert('Photos required', proofs.message);
+      return;
+    }
 
     setIsSubmitting(true);
     try {
       await completeActiveJob({
-        beforeImageUri: finalBefore,
-        afterImageUri: finalAfter,
-        customerSignatureUri: hasSignature ? 'signed_valid_token' : undefined,
-        notes: workNotes || 'Service completed successfully to customer satisfaction.',
+        beforeImageUri: proofs.upload.before,
+        afterImageUri: proofs.upload.after,
+        // Only what the partner actually wrote: no invented summary, no invented sign-off.
+        notes: workNotes.trim() ? workNotes.trim() : undefined,
       });
       setShowSuccessModal(true);
     } catch (err: any) {
@@ -128,7 +180,7 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
         {/* Payout Summary Ribbon */}
         <View style={styles.payoutRibbon}>
           <View>
-            <Text style={styles.ribbonLabel}>Ready to Credit Your Wallet</Text>
+            <Text style={styles.ribbonLabel}>Estimated earning (settled after completion)</Text>
             <Text style={styles.ribbonService}>{job.serviceName}</Text>
           </View>
           <Text style={styles.ribbonAmount}>₹{job.netPayout}</Text>
@@ -140,7 +192,7 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
             <View>
               <Text style={styles.paymentCardTitle}>Customer Payment Settlement</Text>
               <Text style={styles.paymentModeLabel}>
-                Billing Mode: <Text style={{ fontWeight: '700' }}>{job.paymentMode || 'Cash on Delivery'}</Text>
+                Billing Mode: <Text style={{ fontWeight: '700' }}>{job.paymentMode || 'Not specified'}</Text>
               </Text>
             </View>
             <View
@@ -281,17 +333,20 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
               <TouchableOpacity
                 style={styles.photoBox}
                 activeOpacity={0.8}
-                onPress={() =>
-                  setBeforeImage(
-                    beforeImage
-                      ? null
-                      : 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=400'
-                  )
-                }
+                onPress={() => void capturePhoto('before')}
+                accessibilityRole="button"
+                accessibilityLabel={beforeImage ? 'Remove before-work photo' : 'Take before-work photo'}
               >
                 {beforeImage ? (
                   <>
-                    <Image source={{ uri: beforeImage }} style={styles.previewImage} />
+                    {isDevTestProof(beforeImage) ? (
+                      <View style={styles.uploadPlaceholder}>
+                        <Ionicons name="flask-outline" size={28} color={colors.warning} />
+                        <Text style={styles.placeholderText}>TEST IMAGE (dev build)</Text>
+                      </View>
+                    ) : (
+                      <Image source={{ uri: beforeImage }} style={styles.previewImage} />
+                    )}
                     <View style={styles.photoStatusBadge}>
                       <Ionicons name="checkmark-circle" size={16} color={colors.primary} />
                     </View>
@@ -311,17 +366,20 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
               <TouchableOpacity
                 style={styles.photoBox}
                 activeOpacity={0.8}
-                onPress={() =>
-                  setAfterImage(
-                    afterImage
-                      ? null
-                      : 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?w=400'
-                  )
-                }
+                onPress={() => void capturePhoto('after')}
+                accessibilityRole="button"
+                accessibilityLabel={afterImage ? 'Remove after-work photo' : 'Take after-work photo'}
               >
                 {afterImage ? (
                   <>
-                    <Image source={{ uri: afterImage }} style={styles.previewImage} />
+                    {isDevTestProof(afterImage) ? (
+                      <View style={styles.uploadPlaceholder}>
+                        <Ionicons name="flask-outline" size={28} color={colors.warning} />
+                        <Text style={styles.placeholderText}>TEST IMAGE (dev build)</Text>
+                      </View>
+                    ) : (
+                      <Image source={{ uri: afterImage }} style={styles.previewImage} />
+                    )}
                     <View style={styles.photoStatusBadge}>
                       <Ionicons name="checkmark-circle" size={16} color={colors.primary} />
                     </View>
@@ -337,41 +395,8 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         </PremiumCard>
 
-        {/* Customer Signature Pad */}
-        <PremiumCard style={styles.card}>
-          <View style={styles.sigHeaderRow}>
-            <Text style={styles.cardTitle}>Customer Digital Sign-Off</Text>
-            <Text style={styles.optionalTag}>(Optional)</Text>
-          </View>
-          <Text style={styles.cardSub}>
-            Have customer sign on screen to confirm satisfactory completion:
-          </Text>
-
-          <TouchableOpacity
-            style={[styles.signatureBox, hasSignature && styles.signatureBoxSigned]}
-            activeOpacity={0.8}
-            onPress={() => setHasSignature(!hasSignature)}
-          >
-            {hasSignature ? (
-              <View style={styles.signatureContent}>
-                <Text style={styles.signatureSampleText}>{job.customer.name}</Text>
-                <View style={styles.signedPill}>
-                  <Ionicons name="checkmark-circle-outline" size={14} color={colors.primary} />
-                  <Text style={styles.signedPillText}>
-                    Digitally Verified • {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </Text>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.signaturePlaceholder}>
-                <Ionicons name="pencil-outline" size={24} color={colors.textSecondary} />
-                <Text style={styles.sigPlaceholderText}>
-                  Tap here to capture customer sign-off
-                </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </PremiumCard>
+        {/* (The "Customer Digital Sign-Off" box was removed: a tap displayed the customer's name as a "signature" with a
+            "Digitally Verified" badge and captured nothing. The customer already authorised this visit with their PIN.) */}
 
         {/* Worker Completion Notes */}
         <PremiumCard style={styles.card}>
@@ -391,7 +416,7 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
       {/* Submit Button */}
       <View style={styles.footer}>
         <PrimaryButton
-          title="Submit & Settle Payout"
+          title="Submit completion"
           size="lg"
           fullWidth
           loading={isSubmitting}

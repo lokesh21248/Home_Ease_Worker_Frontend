@@ -13,14 +13,58 @@ import {
   AppSettings,
 } from '../types';
 import { LocationData, GpsStatus } from '../services/locationService';
-import {
-  mockInitialWorker,
-  mockServices,
-  mockDocuments,
-  mockBankDetails,
-} from '../mock/workers';
-import { mockEarningsData } from '../mock/earnings';
-import { mockWalletData } from '../mock/wallet';
+import type { EarningPeriodData } from '../mock/earnings';
+import type { WalletState } from '../mock/wallet';
+
+const EMPTY_WORKER_PROFILE: WorkerProfile = {
+  id: '',
+  userId: '',
+  name: '',
+  phone: '',
+  countryCode: '+91',
+  email: '',
+  role: 'WORKER',
+  address: '',
+  panNumber: '',
+  photoUri: '',
+  gender: 'Male',
+  dob: '',
+  rating: 0,
+  totalReviews: 0,
+  completedJobsCount: 0,
+  isKycVerified: false,
+  isVerified: false,
+  selectedServices: [],
+  subServiceIds: [],
+  experienceYears: 0,
+  languages: [],
+  bio: '',
+  availability: {
+    days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+    startHour: '08:00 AM',
+    endHour: '08:00 PM',
+    isOnline: false,
+  },
+  workingPincodes: [],
+};
+
+const EMPTY_EARNINGS: {
+  daily: EarningPeriodData;
+  weekly: EarningPeriodData;
+  monthly: EarningPeriodData;
+} = {
+  daily: { totalGross: 0, commission: 0, netPayout: 0, incentives: 0, completedJobs: 0, onlineHours: 0, chartBars: [], breakdown: [], recentOrders: [] },
+  weekly: { totalGross: 0, commission: 0, netPayout: 0, incentives: 0, completedJobs: 0, onlineHours: 0, chartBars: [], breakdown: [], recentOrders: [] },
+  monthly: { totalGross: 0, commission: 0, netPayout: 0, incentives: 0, completedJobs: 0, onlineHours: 0, chartBars: [], breakdown: [], recentOrders: [] },
+};
+
+const EMPTY_WALLET: WalletState = {
+  availableBalance: 0,
+  withdrawnAmount: 0,
+  pendingAmount: 0,
+  currency: '₹',
+  transactions: [],
+};
 
 export interface WorkerStoreState {
   // Authentication & Profile
@@ -49,8 +93,12 @@ export interface WorkerStoreState {
   upcomingSchedule: WorkerScheduleSlot[];
 
   // Financials
-  earnings: typeof mockEarningsData;
-  wallet: typeof mockWalletData;
+  earnings: {
+    daily: EarningPeriodData;
+    weekly: EarningPeriodData;
+    monthly: EarningPeriodData;
+  };
+  wallet: WalletState;
 
   // System
   notifications: NotificationItem[];
@@ -75,8 +123,12 @@ export interface WorkerStoreState {
   setServices: (services: ServiceCategory[]) => void;
   setDocuments: (docs: DocumentItem[]) => void;
   setBankDetails: (bank: BankDetails) => void;
-  setEarnings: (earnings: typeof mockEarningsData) => void;
-  setWallet: (wallet: typeof mockWalletData) => void;
+  setEarnings: (earnings: {
+    daily: EarningPeriodData;
+    weekly: EarningPeriodData;
+    monthly: EarningPeriodData;
+  }) => void;
+  setWallet: (wallet: WalletState) => void;
   setAllScheduleSlots: (slots: WorkerScheduleSlot[]) => void;
   setTodaySchedule: (schedule: WorkerTodaySchedule | null) => void;
   setUpcomingSchedule: (slots: WorkerScheduleSlot[]) => void;
@@ -89,33 +141,32 @@ export interface WorkerStoreState {
 }
 
 export const useWorkerStore = create<WorkerStoreState>((set) => ({
-  isAuthenticated: true,
-  worker: mockInitialWorker,
-  workingPincodes: mockInitialWorker.workingPincodes || [
-    '500081',
-    '500072',
-    '500032',
-    '500033',
-    '500034',
-    '500104',
-  ],
+  isAuthenticated: false,
+  worker: EMPTY_WORKER_PROFILE,
+  workingPincodes: [],
 
   activeJob: null,
   jobRequests: [],
   completedJobs: [],
-  workerLocation: { lat: 17.447812, lng: 78.373954 },
+  workerLocation: { lat: 0, lng: 0 },
   locationData: {
-    latitude: 17.447812,
-    longitude: 78.373954,
-    locality: 'Madhapur',
-    city: 'Hyderabad',
-    fullAddress: 'Madhapur, Hyderabad',
+    latitude: 0,
+    longitude: 0,
+    locality: '',
+    city: '',
+    fullAddress: '',
   },
   gpsStatus: 'offline',
 
-  services: mockServices,
-  documents: mockDocuments,
-  bankDetails: mockBankDetails,
+  services: [],
+  documents: [],
+  bankDetails: {
+    accountHolderName: '',
+    accountNumber: '',
+    ifscCode: '',
+    bankName: '',
+    isVerified: false,
+  },
 
   weeklySchedule: [],
   timeOffList: [],
@@ -123,8 +174,8 @@ export const useWorkerStore = create<WorkerStoreState>((set) => ({
   todaySchedule: null,
   upcomingSchedule: [],
 
-  earnings: mockEarningsData,
-  wallet: mockWalletData,
+  earnings: EMPTY_EARNINGS,
+  wallet: EMPTY_WALLET,
 
   notifications: [],
   settings: {

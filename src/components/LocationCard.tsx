@@ -34,6 +34,10 @@ export const LocationCard: React.FC<LocationCardProps> = ({
   customerPhone,
   style,
 }) => {
+  // Show only real numbers. The booking mapper supplies null (unknown ETA) and 0 (unknown distance), which used to
+  // print as "~null mins" and "0.0 km": an unknown value is simply not shown.
+  const hasDistance = typeof distanceKm === 'number' && Number.isFinite(distanceKm) && distanceKm > 0;
+  const hasEta = typeof etaMinutes === 'number' && Number.isFinite(etaMinutes) && etaMinutes > 0;
   return (
     <View style={[styles.card, style]}>
       {/* Header with Distance / ETA pill */}
@@ -43,13 +47,13 @@ export const LocationCard: React.FC<LocationCardProps> = ({
           <Text style={styles.cardTitle}>Customer Destination</Text>
         </View>
 
-        {(distanceKm !== undefined || etaMinutes !== undefined) && (
+        {(hasDistance || hasEta) && (
           <View style={styles.etaPill}>
             <Navigation size={11} color={colors.primary} />
             <Text style={styles.etaText}>
-              {distanceKm !== undefined ? `${distanceKm.toFixed(1)} km` : ''}
-              {distanceKm !== undefined && etaMinutes !== undefined ? ' • ' : ''}
-              {etaMinutes !== undefined ? `~${etaMinutes} mins` : ''}
+              {hasDistance ? `${distanceKm!.toFixed(1)} km` : ''}
+              {hasDistance && hasEta ? ' • ' : ''}
+              {hasEta ? `~${etaMinutes} mins` : ''}
             </Text>
           </View>
         )}

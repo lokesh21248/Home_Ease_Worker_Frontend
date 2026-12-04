@@ -23,7 +23,8 @@ import { PrimaryButton } from '../../components/PrimaryButton';
 import { SecondaryButton } from '../../components/SecondaryButton';
 import { useApp } from '../../state/AppContext';
 import { DaySchedule } from '../../types';
-import { safeGoBack } from '../../utils/navigationHelper';
+import { apiClient } from '../../api/client';
+import { isAuthRequiredError, promptOtpLogin, requireOtpSessionOrRedirect, safeGoBack } from '../../utils/navigationHelper';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AvailabilitySetup'>;
 
@@ -207,21 +208,39 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
 
   const handleFinish = async () => {
     if (isSaving) return;
+
+    const hasSession = apiClient.hasSignedSession() && Boolean(apiClient.getUserId());
+    if (
+      !requireOtpSessionOrRedirect(
+        hasSession,
+        navigation,
+        'Please sign in with your mobile number and OTP to submit KYC registration.'
+      )
+    ) {
+      return;
+    }
+
     setIsSaving(true);
     try {
-      updateAvailability({
-        days: selectedDays,
-        startHour,
-        endHour,
-        isOnline,
-      });
-
-      if (isOnline !== worker.availability.isOnline) {
-        await toggleOnlineStatus();
+      if (isOnboarding) {
+        const kycPayload = {
+          address: worker.address || '',
+          panNumber: worker.panNumber || '',
+          panDocUrl: worker.panDocUrl || '',
+          aadhaarDocUrl: worker.aadhaarDocUrl || '',
+          bankAccountNo: bankDetails?.accountNumber || '',
+          bankIfsc: bankDetails?.ifscCode || '',
+          subServiceIds: worker.subServiceIds || [],
+        };
+        await submitKycRegistration(kycPayload);
       }
 
-      // Save pincodes to worker profile & server
-      await updateWorkingPincodes(pincodesList);
+      // Save working pincodes so backend presence & dispatch match this worker immediately upon going online
+      const savedPins = await updateWorkingPincodes(pincodesList);
+      if (!savedPins) {
+        Alert.alert('Save Failed', 'Unable to save your working pincodes to the server. Please try again.');
+        return;
+      }
 
       const schedulePayload: DaySchedule[] = ALL_DAYS.map((day) => {
         const isAvailable = selectedDays.includes(day.short);
@@ -239,22 +258,18 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
 
       await saveWeeklySchedule(schedulePayload);
 
-      if (isOnboarding) {
-        try {
-          const kycPayload = {
-            address: worker.address || '',
-            panNumber: worker.panNumber || '',
-            panDocUrl: worker.panDocUrl || '',
-            aadhaarDocUrl: worker.aadhaarDocUrl || '',
-            bankAccountNo: bankDetails?.accountNumber || '',
-            bankIfsc: bankDetails?.ifscCode || '',
-            subServiceIds: worker.subServiceIds || [],
-          };
-          await submitKycRegistration(kycPayload);
-        } catch (err: any) {
-          console.warn('[AvailabilitySetup] submitKyc notice:', err?.message);
-        }
+      updateAvailability({
+        days: selectedDays,
+        startHour,
+        endHour,
+        isOnline,
+      });
 
+      if (!isOnboarding || isOnline) {
+        await toggleOnlineStatus(isOnline);
+      }
+
+      if (isOnboarding) {
         navigation.reset({
           index: 0,
           routes: [{ name: 'MainTabs', params: { screen: 'HomeTab' } }],
@@ -263,8 +278,19 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
         safeGoBack(navigation, 'MainTabs', { screen: 'HomeTab' });
       }
     } catch (err: any) {
-      console.error('[AvailabilitySetup] save error:', err);
-      Alert.alert('Save Error', 'Could not save schedule to server. Check connection.');
+      console.warn('[AvailabilitySetup] save error:', err?.message || err);
+      if (isAuthRequiredError(err)) {
+        promptOtpLogin(
+          navigation,
+          'Sign In Required',
+          err?.response?.data?.message || err?.message || 'Sign in with OTP to submit KYC registration.'
+        );
+      } else {
+        Alert.alert(
+          'Save Error',
+          err?.response?.data?.message || err?.message || 'Could not save schedule to server. Check connection.'
+        );
+      }
     } finally {
       setIsSaving(false);
     }

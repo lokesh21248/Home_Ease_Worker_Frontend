@@ -11,16 +11,21 @@ import {
 import { colors } from '../theme/colors';
 import { borderRadius, spacing, shadows } from '../theme/spacing';
 import { typography } from '../theme/typography';
+import type { AvailabilityView } from '../services/workerEligibility';
 
 interface AvailabilityToggleProps {
-  isOnline: boolean;
+  /**
+   * What to show, derived from the BACKEND's eligibility verdict (describeAvailability). The switch position is
+   * `view.switchOn`: it is on only when the backend confirms the partner is online.
+   */
+  view: AvailabilityView;
   onToggle: () => Promise<void> | void;
   isLoading?: boolean;
   style?: ViewStyle;
 }
 
 export const AvailabilityToggle: React.FC<AvailabilityToggleProps> = ({
-  isOnline,
+  view,
   onToggle,
   isLoading = false,
   style,
@@ -46,44 +51,54 @@ export const AvailabilityToggle: React.FC<AvailabilityToggleProps> = ({
   };
 
   const busy = isLoading || internalLoading;
+  const dotColor =
+    view.tone === 'ready' ? colors.success
+      : view.tone === 'warning' ? colors.warning
+        : colors.textMuted;
+  // Until the backend has answered there is nothing to switch.
+  const switchDisabled = view.tone === 'unknown';
 
   return (
     <View style={[styles.card, style]}>
-      <View style={styles.leftCol}>
-        <View style={styles.statusRow}>
-          <View
-            style={[
-              styles.pulseDot,
-              { backgroundColor: isOnline ? colors.success : colors.textMuted },
-            ]}
-          />
-          <Text style={styles.statusLabel}>
-            {isOnline ? 'Online · Receiving jobs' : 'Offline · Not receiving jobs'}
-          </Text>
+      <View style={styles.topRow}>
+        <View style={styles.leftCol}>
+          <View style={styles.statusRow}>
+            <View style={[styles.pulseDot, { backgroundColor: dotColor }]} />
+            <Text style={styles.statusLabel} accessibilityLiveRegion="polite">
+              {view.label}
+            </Text>
+          </View>
+          <Text style={styles.subtext}>{view.subtext}</Text>
         </View>
 
-        <Text style={styles.subtext}>
-          {isOnline
-            ? 'You can receive matching service requests.'
-            : 'Turn on when you are ready to accept bookings.'}
-        </Text>
+        <View style={styles.switchWrapper}>
+          {busy ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <Switch
+              accessibilityLabel="Receive bookings"
+              accessibilityHint="Turn your availability on or off"
+              value={view.switchOn}
+              disabled={switchDisabled}
+              onValueChange={handleToggle}
+              trackColor={{ false: '#D1D5DB', true: colors.primary }}
+              thumbColor="#FFFFFF"
+              ios_backgroundColor="#D1D5DB"
+            />
+          )}
+        </View>
       </View>
 
-      <View style={styles.switchWrapper}>
-        {busy ? (
-          <ActivityIndicator size="small" color={colors.primary} />
-        ) : (
-          <Switch
-            accessibilityLabel="Receive bookings"
-            accessibilityHint="Turn your availability on or off"
-            value={isOnline}
-            onValueChange={handleToggle}
-            trackColor={{ false: '#D1D5DB', true: colors.primary }}
-            thumbColor="#FFFFFF"
-            ios_backgroundColor="#D1D5DB"
-          />
-        )}
-      </View>
+      {view.missing.length > 1 ? (
+        <View style={styles.missingList}>
+          {view.missing.map((m) => (
+            <Text key={m.code} style={styles.missingItem}>
+              {`• ${m.message}`}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
     </View>
   );
 };
@@ -94,12 +109,14 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.lg,
     padding: spacing.lg,
     minHeight: 98,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     borderWidth: 1,
     borderColor: colors.border,
     ...shadows.sm,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   leftCol: {
     flex: 1,
@@ -132,6 +149,18 @@ const styles = StyleSheet.create({
     minWidth: 50,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  missingList: {
+    marginTop: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderLight,
+  },
+  missingItem: {
+    fontSize: typography.fontSize.sm,
+    fontFamily: typography.fontFamily.regular,
+    color: colors.textSecondary,
+    lineHeight: 20,
   },
 });
 

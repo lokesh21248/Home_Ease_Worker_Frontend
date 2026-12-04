@@ -86,3 +86,47 @@ export const safeGoBack = (
     router.replace('/(tabs)');
   }
 };
+
+/**
+ * Checks whether an error was caused by a missing, expired, or rejected OTP session.
+ */
+export const isAuthRequiredError = (err: any): boolean => {
+  const status = err?.status ?? err?.statusCode ?? err?.response?.status;
+  return err?.code === 'AUTH_REQUIRED' || status === 401 || status === 403;
+};
+
+/**
+ * Prompts the user to verify via OTP and resets navigation to Login.
+ */
+export const promptOtpLogin = (
+  navigation: any,
+  title: string = 'OTP Verification Required',
+  message: string = 'Please sign in with your mobile number and OTP to continue.'
+): void => {
+  Alert.alert(title, message, [
+    {
+      text: 'Sign In',
+      onPress: () => {
+        if (navigation && typeof navigation.reset === 'function') {
+          navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+        } else {
+          router.replace('/login');
+        }
+      },
+    },
+    { text: 'Cancel', style: 'cancel' },
+  ]);
+};
+
+/**
+ * Ensures an active OTP session before executing onboarding mutations; otherwise redirects to Login.
+ */
+export const requireOtpSessionOrRedirect = (
+  hasSession: boolean,
+  navigation: any,
+  message: string = 'Please sign in with your mobile number and OTP to continue.'
+): boolean => {
+  if (hasSession) return true;
+  promptOtpLogin(navigation, 'OTP Verification Required', message);
+  return false;
+};

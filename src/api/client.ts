@@ -4,8 +4,7 @@ import { BASE_API_URL } from './endpoints';
 
 export { BASE_API_URL };
 
-export const DEFAULT_WORKER_USER_ID = '1270d52d-9f4e-4399-9a80-15cab07f1763';
-export const DEFAULT_WORKER_PROFILE_ID = '9aaff45e-1baf-4f39-b26f-2fcd2b438f5b';
+// Default worker IDs removed — authenticated sessions must provide real user identity from JWT/storage.
 
 function decodeBase64Url(input: string): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
@@ -23,21 +22,30 @@ function decodeBase64Url(input: string): string {
   return output;
 }
 
-export const isJwtTokenExpired = (token: string | null | undefined): boolean => {
-  if (!token || typeof token !== 'string') return true;
+function parseJwtPayload(token: string | null | undefined): Record<string, any> | null {
+  if (!token || typeof token !== 'string') return null;
   const parts = token.trim().split('.');
-  if (parts.length !== 3) return true;
+  if (parts.length !== 3) return null;
   try {
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
     const jsonStr = typeof atob === 'function' ? atob(base64) : decodeBase64Url(base64);
     const payload = JSON.parse(jsonStr);
-    if (typeof payload?.exp === 'number' && payload.exp * 1000 <= Date.now()) {
-      return true;
-    }
-    return false;
+    return payload && typeof payload === 'object' ? payload : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export const isJwtTokenExpired = (token: string | null | undefined): boolean => {
+  const payload = parseJwtPayload(token);
+  if (!payload) {
+    if (!token || typeof token !== 'string') return true;
+    return token.trim().split('.').length !== 3;
+  }
+  if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+    return true;
+  }
+  return false;
 };
 
 /**
@@ -53,7 +61,8 @@ export const isJwtToken = (token: string | null | undefined): boolean => {
 class ApiClient {
   private instance: AxiosInstance;
   private authToken: string | null = null;
-  private userId: string | null = DEFAULT_WORKER_USER_ID;
+  private userId: string | null = null;
+  private sessionInvalidListener: (() => void) | null = null;
 
   constructor() {
     this.instance = axios.create({
@@ -93,9 +102,30 @@ class ApiClient {
           error.data = error.response.data;
           error.details = error.response.data;
         }
+        // A correctly signed token can name an account this server does not have
+        // (database reset, or the app pointed at a different backend). It can never
+        // recover, so end the session once. The header check ignores late responses
+        // from an earlier session.
+        if (
+          this.authToken &&
+          error.response?.status === 404 &&
+          error.response.data?.error === 'USER_NOT_FOUND' &&
+          error.config?.headers?.Authorization === `Bearer ${this.authToken.trim()}`
+        ) {
+          this.clearSession();
+          this.sessionInvalidListener?.();
+        }
         return Promise.reject(error);
       }
     );
+  }
+
+  /** Called when the server reports that the signed-in account does not exist. */
+  public onSessionInvalid(listener: () => void): () => void {
+    this.sessionInvalidListener = listener;
+    return () => {
+      if (this.sessionInvalidListener === listener) this.sessionInvalidListener = null;
+    };
   }
 
   public hasSignedSession(): boolean {
@@ -104,6 +134,13 @@ class ApiClient {
 
   public setAuthToken(token: string | null) {
     this.authToken = token;
+    if (!this.userId && isJwtToken(token)) {
+      const payload = parseJwtPayload(token);
+      const claimId = payload?.userId || payload?.sub;
+      if (typeof claimId === 'string' && isValidUuid(claimId)) {
+        this.userId = claimId.trim();
+      }
+    }
   }
 
   public getAuthToken(): string | null {
@@ -114,17 +151,17 @@ class ApiClient {
     if (userId && isValidUuid(userId)) {
       this.userId = userId.trim();
     } else if (userId === null) {
-      this.userId = DEFAULT_WORKER_USER_ID;
+      this.userId = null;
     }
   }
 
-  public getUserId(): string {
-    return (this.userId && isValidUuid(this.userId)) ? this.userId : DEFAULT_WORKER_USER_ID;
+  public getUserId(): string | null {
+    return (this.userId && isValidUuid(this.userId)) ? this.userId : null;
   }
 
   public clearSession() {
     this.authToken = null;
-    this.userId = DEFAULT_WORKER_USER_ID;
+    this.userId = null;
   }
 
   public setBaseUrl(url: string) {

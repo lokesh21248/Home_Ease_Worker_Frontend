@@ -67,8 +67,8 @@ export const ProfileScreen: React.FC = () => {
     },
     {
       id: 'services',
-      title: 'Service Categories & Skills',
-      subtitle: `${worker.selectedServices.length} active service trades`,
+      title: 'My Services',
+      subtitle: `${worker.selectedServices.length} active bookable services`,
       icon: 'construct-outline' as const,
       onPress: () => navigation.navigate('ServiceSelection', { isOnboarding: false }),
     },
@@ -200,7 +200,7 @@ export const ProfileScreen: React.FC = () => {
         {/* Selected Services Tags */}
         <PremiumCard style={styles.card}>
           <View style={styles.sectionHeaderBetween}>
-            <Text style={styles.sectionTitle}>Active Service Trades</Text>
+            <Text style={styles.sectionTitle}>Bookable Services</Text>
             <TouchableOpacity
               onPress={() => navigation.navigate('ServiceSelection', { isOnboarding: false })}
               style={styles.editLinkBtn}
@@ -225,7 +225,7 @@ export const ProfileScreen: React.FC = () => {
                 activeOpacity={0.7}
               >
                 <Ionicons name="add-circle-outline" size={16} color={colors.primary} />
-                <Text style={styles.emptyTradesText}>+ Add Service Trades</Text>
+                <Text style={styles.emptyTradesText}>+ Select Services</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -245,15 +245,23 @@ export const ProfileScreen: React.FC = () => {
             </TouchableOpacity>
           </View>
           <View style={styles.pincodeChipsRow}>
-            {(worker.workingPincodes && worker.workingPincodes.length > 0
-              ? worker.workingPincodes
-              : ['500081', '500072', '500032', '500033', '500034', '500104']
-            ).map((code) => (
-              <View key={code} style={styles.pincodeProfileChip}>
-                <Ionicons name="location" size={12} color={colors.primary} />
-                <Text style={styles.pincodeProfileText}>{code}</Text>
-              </View>
-            ))}
+            {worker.workingPincodes && worker.workingPincodes.length > 0 ? (
+              worker.workingPincodes.map((code) => (
+                <View key={code} style={styles.pincodeProfileChip}>
+                  <Ionicons name="location" size={12} color={colors.primary} />
+                  <Text style={styles.pincodeProfileText}>{code}</Text>
+                </View>
+              ))
+            ) : (
+              <TouchableOpacity
+                onPress={() => navigation.navigate('AvailabilitySetup', { isOnboarding: false })}
+                style={styles.emptyTradesBtn}
+                activeOpacity={0.7}
+              >
+                <Ionicons name="location-outline" size={16} color={colors.primary} />
+                <Text style={styles.emptyTradesText}>+ Configure Operating Pincodes</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </PremiumCard>
 

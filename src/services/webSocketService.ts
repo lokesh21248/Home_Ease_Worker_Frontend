@@ -1,4 +1,5 @@
 import { BASE_API_URL } from '../api/endpoints';
+import { apiClient, isJwtToken } from '../api/client';
 
 // Candidate WebSocket URLs for resilient real-time STOMP connection
 const getCandidateWebSocketUrls = (): string[] => {
@@ -73,10 +74,15 @@ class WebSocketService {
 
       this.socket.onopen = () => {
         console.log('[WebSocketService] Socket connection opened. Sending STOMP CONNECT frame.');
-        this.sendFrame('CONNECT', {
+        const token = apiClient.getAuthToken();
+        const connectHeaders: Record<string, string> = {
           'accept-version': '1.2,1.1,1.0',
           'heart-beat': '10000,10000',
-        });
+        };
+        if (token && isJwtToken(token)) {
+          connectHeaders['Authorization'] = `Bearer ${token.trim()}`;
+        }
+        this.sendFrame('CONNECT', connectHeaders);
       };
 
       this.socket.onmessage = (event) => {
@@ -107,6 +113,8 @@ class WebSocketService {
    */
   disconnect(): void {
     this.isConnectedState = false;
+    this.currentUserId = null;
+    this.currentWorkerId = null;
     this.subscribedDestinations.clear();
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
@@ -117,7 +125,7 @@ class WebSocketService {
       try {
         this.sendFrame('DISCONNECT', {});
         this.socket.close();
-      } catch {}
+      } catch { }
       this.socket = null;
     }
     this.reconnectAttempts = 0;
@@ -290,7 +298,7 @@ class WebSocketService {
       if (this.socket && this.socket.readyState === WebSocket.OPEN) {
         try {
           this.socket.send('\n'); // Standard STOMP ping
-        } catch {}
+        } catch { }
       }
     }, 10000);
   }

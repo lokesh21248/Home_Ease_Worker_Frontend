@@ -31,9 +31,7 @@ const AVAILABLE_LANGUAGES = ['English', 'Hindi', 'Telugu', 'Tamil', 'Kannada', '
 export const ProfileSetupScreen: React.FC<Props> = ({ navigation }) => {
   const { worker, updateWorkerProfile } = useApp();
 
-  const [photoUri, setPhotoUri] = useState(
-    worker.photoUri || 'https://images.unsplash.com/photo-1540569014015-19a7be504e3a?w=400&q=80'
-  );
+  const [photoUri, setPhotoUri] = useState(worker.photoUri || '');
   const [experienceYears, setExperienceYears] = useState(
     worker.experienceYears ? String(worker.experienceYears) : ''
   );
@@ -51,19 +49,22 @@ export const ProfileSetupScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   const handleContinue = async () => {
-    const workerId = worker.id || '';
+    const workerId = worker.id || worker.userId || '';
+    let resolvedPhotoUri = photoUri;
 
-    try {
-      const uploadRes = await workerApiService.uploadWorkerProfilePhoto(workerId, photoUri);
-      if (uploadRes?.url) {
-        updateWorkerProfile({ photoUri: uploadRes.url });
+    if (photoUri && !photoUri.startsWith('http://') && !photoUri.startsWith('https://')) {
+      try {
+        const uploadRes = await workerApiService.uploadWorkerProfilePhoto(workerId, photoUri);
+        if (uploadRes?.url) {
+          resolvedPhotoUri = uploadRes.url;
+        }
+      } catch (err: any) {
+        console.warn('[ProfileSetup] Avatar upload failed:', err?.message);
       }
-    } catch (err: any) {
-      console.warn('[ProfileSetup] Avatar upload notice:', err?.message);
     }
 
     updateWorkerProfile({
-      photoUri,
+      photoUri: resolvedPhotoUri,
       experienceYears: parseInt(experienceYears, 10) || 1,
       languages: selectedLanguages,
       bio,

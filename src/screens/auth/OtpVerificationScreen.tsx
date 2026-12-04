@@ -90,7 +90,7 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
       apiClient.setUserId(userId);
       await storageService.saveAuthSession(token, userId);
       const profileUpdate = {
-        id: userId,
+        userId,
         name: verifyResult.fullName || '',
         email: verifyResult.email || '',
         phone: verifyResult.phoneNumber || fullPhone,
@@ -101,7 +101,17 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
       setIsVerifying(false);
       setIsAuthenticated(true);
 
-      if (liveProfile && (liveProfile.isVerified || liveProfile.fullName)) {
+      const hasWorkerProfile = Boolean(liveProfile?.workerId);
+      const hasCompletedSetup = Boolean(
+        liveProfile &&
+          (liveProfile.isVerified ||
+            liveProfile.isKycCompleted ||
+            liveProfile.kycStatus === 'APPROVED' ||
+            liveProfile.kycStatus === 'PENDING' ||
+            liveProfile.fullName)
+      );
+
+      if (hasWorkerProfile && hasCompletedSetup) {
         navigation.reset({
           index: 0,
           routes: [{ name: 'MainTabs' }],

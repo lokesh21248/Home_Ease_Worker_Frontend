@@ -14,11 +14,9 @@ import {
   WorkerScheduleSlot,
   WorkerTodaySchedule,
 } from '../types';
-import { mockServices, mockInitialWorker, mockDocuments, mockBankDetails } from '../mock/workers';
-import { mockEarningsData, EarningPeriodData } from '../mock/earnings';
-import { mockWalletData, WalletState } from '../mock/wallet';
-import { mockReviewsData, RatingOverview } from '../mock/reviews';
-import { mockNotifications } from '../mock/notifications';
+import type { EarningPeriodData } from '../mock/earnings';
+import type { WalletState } from '../mock/wallet';
+import type { RatingOverview } from '../mock/reviews';
 import { fcmService } from '../services/fcmService';
 import { workerApiService } from '../api/workerApiService';
 import { apiClient, isJwtToken } from '../api/client';
@@ -30,7 +28,14 @@ import { locationService, LocationData, GpsStatus } from '../services/locationSe
 import { workerTrackingLifecycle } from '../services/TrackingLifecycleManager';
 import { webSocketService } from '../services/webSocketService';
 import { useWorkerStore } from '../store/useWorkerStore';
-import { Alert } from 'react-native';
+import {
+  hasLocationRequirement,
+  parseNotEligibleError,
+  type WorkerEligibility,
+} from '../services/workerEligibility';
+import { clearReasonMessage, reconcileActiveJob } from '../services/jobReconcile';
+import { Alert, Linking } from 'react-native';
+import { router } from 'expo-router';
 
 interface AppContextType {
   // Auth & Session
@@ -47,8 +52,18 @@ interface AppContextType {
   updateWorkingPincodes: (pincodes: string[]) => Promise<boolean>;
   toggleServiceSelection: (serviceId: string) => void;
   updateAvailability: (availability: WorkerProfile['availability']) => void;
-  toggleOnlineStatus: () => Promise<void> | void;
+  toggleOnlineStatus: (explicitNext?: boolean) => Promise<void> | void;
+  /**
+   * The backend's verdict on whether this partner can receive bookings and exactly what is missing. null = not known
+   * yet or the backend is unreachable: the UI must not show "Online" in that case.
+   */
+  eligibility: WorkerEligibility | null;
+  refreshEligibility: () => Promise<void>;
   weeklySchedule: DaySchedule[];
+  /** Set when the last refresh of working hours / blocked dates FAILED (as opposed to nothing being configured). */
+  availabilityError: string | null;
+  /** Set when the last refresh of bookings and slots FAILED (as opposed to nothing being scheduled). */
+  slotsError: string | null;
   timeOffList: TimeOffItem[];
   todaySchedule: WorkerTodaySchedule | null;
   upcomingSchedule: WorkerScheduleSlot[];
@@ -133,23 +148,124 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+const INITIAL_WORKER_PROFILE: WorkerProfile = {
+  id: '',
+  userId: '',
+  name: '',
+  phone: '',
+  countryCode: '+91',
+  email: '',
+  role: 'WORKER',
+  address: '',
+  panNumber: '',
+  photoUri: '',
+  gender: 'Male',
+  dob: '',
+  rating: 0,
+  totalReviews: 0,
+  completedJobsCount: 0,
+  isKycVerified: false,
+  isVerified: false,
+  selectedServices: [],
+  subServiceIds: [],
+  experienceYears: 0,
+  languages: [],
+  bio: '',
+  availability: {
+    days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+    startHour: '08:00 AM',
+    endHour: '08:00 PM',
+    isOnline: false,
+  },
+  workingPincodes: [],
+};
+
+const INITIAL_DOCUMENTS: DocumentItem[] = [
+  {
+    id: 'doc_pan',
+    title: 'PAN Card',
+    type: 'pan',
+    status: 'not_uploaded',
+    required: true,
+    description: 'Mandatory for tax & payout verification',
+  },
+  {
+    id: 'doc_aadhaar',
+    title: 'Aadhaar Card',
+    type: 'aadhaar',
+    status: 'not_uploaded',
+    required: true,
+    description: 'Identity & address verification proof',
+  },
+  {
+    id: 'doc_cert',
+    title: 'Trade Skill Certificate',
+    type: 'certificate',
+    status: 'not_uploaded',
+    required: false,
+    description: 'Optional certification to boost booking rank',
+  },
+];
+
+const INITIAL_BANK_DETAILS: BankDetails = {
+  accountHolderName: '',
+  accountNumber: '',
+  ifscCode: '',
+  bankName: '',
+  isVerified: false,
+};
+
+const INITIAL_EARNINGS: {
+  daily: EarningPeriodData;
+  weekly: EarningPeriodData;
+  monthly: EarningPeriodData;
+} = {
+  daily: { totalGross: 0, commission: 0, netPayout: 0, incentives: 0, completedJobs: 0, onlineHours: 0, chartBars: [], breakdown: [], recentOrders: [] },
+  weekly: { totalGross: 0, commission: 0, netPayout: 0, incentives: 0, completedJobs: 0, onlineHours: 0, chartBars: [], breakdown: [], recentOrders: [] },
+  monthly: { totalGross: 0, commission: 0, netPayout: 0, incentives: 0, completedJobs: 0, onlineHours: 0, chartBars: [], breakdown: [], recentOrders: [] },
+};
+
+const INITIAL_WALLET: WalletState = {
+  availableBalance: 0,
+  withdrawnAmount: 0,
+  pendingAmount: 0,
+  currency: '₹',
+  transactions: [],
+};
+
+const INITIAL_REVIEWS: RatingOverview = {
+  overallRating: 0,
+  totalReviews: 0,
+  starDistribution: [
+    { stars: 5, count: 0, percentage: 0 },
+    { stars: 4, count: 0, percentage: 0 },
+    { stars: 3, count: 0, percentage: 0 },
+    { stars: 2, count: 0, percentage: 0 },
+    { stars: 1, count: 0, percentage: 0 },
+  ],
+  badges: [],
+  reviews: [],
+};
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Session State
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
-  const [worker, setWorker] = useState<WorkerProfile>(mockInitialWorker);
-  const [workingPincodes, setWorkingPincodes] = useState<string[]>(
-    mockInitialWorker.workingPincodes || ['500081', '500072', '500032', '500033', '500034', '500104']
-  );
+  // Session State (real JWT required; never start authenticated or online with mock IDs)
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [worker, setWorker] = useState<WorkerProfile>(INITIAL_WORKER_PROFILE);
+  const [workingPincodes, setWorkingPincodes] = useState<string[]>([]);
 
   // Services & Documents
-  const [services, setServices] = useState<ServiceCategory[]>(mockServices);
-  const [documents, setDocuments] = useState<DocumentItem[]>(mockDocuments);
-  const [bankDetails, setBankDetails] = useState<BankDetails>(mockBankDetails);
+  const [services, setServices] = useState<ServiceCategory[]>([]);
+  const [documents, setDocuments] = useState<DocumentItem[]>(INITIAL_DOCUMENTS);
+  const [bankDetails, setBankDetails] = useState<BankDetails>(INITIAL_BANK_DETAILS);
 
   // Jobs State (Live from backend, purged mock data)
   const [jobRequests, setJobRequests] = useState<Job[]>([]);
   const [activeJob, setActiveJob] = useState<Job | null>(null);
   const [completedJobs, setCompletedJobs] = useState<Job[]>([]);
+
+  // Bookings this worker is accepting or has accepted. A poll or push that was already in
+  // flight can still list one, and offering it again leads to a rejected second accept.
+  const claimedBookingIdsRef = React.useRef(new Set<string>());
 
   // Bidirectional sync with useWorkerStore for unified Expo Router state
   useEffect(() => {
@@ -168,22 +284,98 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     useWorkerStore.getState().setWorker(worker);
   }, [worker]);
 
-  // Financials & Notifications (Purged fake notifications)
-  const [earnings, setEarnings] = useState(mockEarningsData);
-  const [wallet, setWallet] = useState<WalletState>(mockWalletData);
-  const [reviewsOverview] = useState<RatingOverview>(mockReviewsData);
+  // Financials & Notifications (Purged fake mock numbers)
+  const [earnings, setEarnings] = useState(INITIAL_EARNINGS);
+  const [wallet, setWallet] = useState<WalletState>(INITIAL_WALLET);
+  const [reviewsOverview] = useState<RatingOverview>(INITIAL_REVIEWS);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [activeBannerAlert, setActiveBannerAlert] = useState<string | null>(null);
 
-  // Live Location & GPS
+  // Live Location & GPS (empty until a genuine device fix arrives)
   const [locationData, setLocationData] = useState<LocationData>({
-    latitude: 17.447812,
-    longitude: 78.373954,
-    locality: 'Madhapur',
-    city: 'Hyderabad',
-    fullAddress: 'Madhapur, Hyderabad',
+    latitude: 0,
+    longitude: 0,
+    locality: '',
+    city: '',
+    fullAddress: '',
   });
   const [gpsStatus, setGpsStatus] = useState<GpsStatus>('offline');
+
+  // The backend decides whether this partner is online and ready. Nothing cached on the phone is authoritative.
+  const [eligibility, setEligibility] = useState<WorkerEligibility | null>(null);
+  const refreshEligibility = async () => {
+    try {
+      // null when the answer is missing or malformed: shown as "checking", never as online.
+      setEligibility(await workerApiService.getEligibility());
+    } catch (err: any) {
+      console.warn('[AppContext] eligibility check failed:', err?.message);
+      setEligibility(null);
+    }
+  };
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setEligibility(null);
+      return;
+    }
+    void refreshEligibility();
+    // Presence is a 30 s-class heartbeat: re-ask at the same pace, and whenever the online flag changes.
+    const timer = setInterval(() => void refreshEligibility(), 30_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, worker.userId, worker.availability.isOnline]);
+
+  // Keep the current-booking screen honest with the backend. The server moves bookings on by itself (it auto-marks
+  // arrival at the address, releases a partner whose GPS went dark, the customer can cancel); without this the screen
+  // keeps showing a stale "Travelling" / "I Have Arrived" for a booking that has moved on or is no longer theirs.
+  const reconcileMissesRef = React.useRef(0);
+  useEffect(() => {
+    if (!isAuthenticated || !activeJob) {
+      reconcileMissesRef.current = 0;
+      return;
+    }
+    const bookingId = resolveBookingUuid(activeJob.bookingId, activeJob.id);
+    let stopped = false;
+
+    const check = async () => {
+      let rows: any[] | null = null;
+      try {
+        rows = await workerApiService.getWorkerJobsStrict();
+      } catch {
+        rows = null; // could not ask: nothing changes
+      }
+      if (stopped) return;
+      const row = rows?.find((b: any) => resolveBookingUuid(b?.bookingId, b?.id) === bookingId);
+      const { action, misses } = reconcileActiveJob({
+        localStatus: activeJob.status,
+        row,
+        verified: rows !== null,
+        missesSoFar: reconcileMissesRef.current,
+      });
+      reconcileMissesRef.current = misses;
+
+      if (action.kind === 'ADVANCE') {
+        const advanced = { ...activeJob, status: action.status };
+        setActiveJob(advanced);
+        void storageService.saveActiveJob(advanced);
+      } else if (action.kind === 'CLEAR') {
+        claimedBookingIdsRef.current.delete(bookingId);
+        // The server already knows; stop only the local uploader (notifyServer = false).
+        void workerTrackingLifecycle.stopTracking(bookingId, 'STOPPED', false).catch(() => {});
+        setActiveJob(null);
+        void storageService.clearActiveJob();
+        setActiveBannerAlert(clearReasonMessage(action.reason));
+        reconcileMissesRef.current = 0;
+      }
+    };
+
+    const timer = setInterval(() => void check(), 15_000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+    // The identity and status of the job are what the check depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, activeJob?.id, activeJob?.bookingId, activeJob?.status]);
 
   // Settings
   const [settings, setSettings] = useState<AppSettings>({
@@ -197,6 +389,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Availability & Scheduling State
   const [weeklySchedule, setWeeklySchedule] = useState<DaySchedule[]>([]);
   const [timeOffList, setTimeOffList] = useState<TimeOffItem[]>([]);
+  // null = loaded fine (an empty list then genuinely means "nothing configured/scheduled"); a string = the request FAILED.
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
   // Live Schedule & Slots
   const [allScheduleSlots, setAllScheduleSlots] = useState<WorkerScheduleSlot[]>([]);
   const [todaySchedule, setTodaySchedule] = useState<WorkerTodaySchedule | null>(null);
@@ -237,33 +432,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const fetchServicesCatalog = async () => {
     try {
       const liveServices = await workerApiService.getServices();
-      if (Array.isArray(liveServices) && liveServices.length > 0) {
-        const mappedServices: ServiceCategory[] = liveServices.map((item: any, index: number) => {
-          const serviceId = item.serviceId || item.id || `srv-${index}`;
-          const mockMatch = mockServices.find(
-            (m) => m.name.toLowerCase() === (item.name || '').toLowerCase()
-          );
+      if (Array.isArray(liveServices)) {
+        const mappedServices: ServiceCategory[] = liveServices
+          .filter((item: any) => item && (item.serviceId || item.id))
+          .map((item: any) => {
+            const serviceId = String(item.serviceId || item.id);
+            const subServices: SubService[] = Array.isArray(item.subServices)
+              ? item.subServices.map((sub: any) => ({
+                  id: String(sub.subServiceId || sub.id),
+                  serviceCategoryId: serviceId,
+                  name: sub.name,
+                  description: sub.unitLabel || sub.description,
+                  price: Number(sub.basePrice ?? sub.price ?? 0),
+                }))
+              : [];
 
-          const subServices: SubService[] = Array.isArray(item.subServices)
-            ? item.subServices.map((sub: any) => ({
-                id: sub.subServiceId || sub.id,
-                serviceCategoryId: serviceId,
-                name: sub.name,
-                description: sub.unitLabel || sub.description,
-                price: Number(sub.basePrice || sub.price || 199),
-              }))
-            : (mockMatch?.subServices || []);
-
-          return {
-            id: serviceId,
-            name: item.name,
-            icon: mockMatch?.icon || 'construct',
-            description: item.description || mockMatch?.description || '',
-            basePrice: subServices.length > 0 ? subServices[0].price : (item.basePrice || 299),
-            selected: worker.selectedServices.includes(serviceId),
-            subServices,
-          };
-        });
+            return {
+              id: serviceId,
+              name: item.name,
+              slug: item.slug,
+              icon: 'construct',
+              imageUrl: item.imageUrl || item.bannerImageUrl || '',
+              description: item.shortDescription || item.subtitle || item.description || '',
+              shortDescription: item.shortDescription || item.subtitle || '',
+              basePrice: Number(item.basePrice ?? item.startingPrice ?? subServices[0]?.price ?? 0),
+              estimatedMinutes: Number(item.estimatedMinutes ?? 60),
+              pricingType: item.pricingType || 'FIXED',
+              bookingTypes: Array.isArray(item.bookingTypes) ? item.bookingTypes : ['INSTANT', 'SCHEDULED'],
+              defaultSubServiceId: item.defaultSubServiceId ? String(item.defaultSubServiceId) : subServices[0]?.id,
+              selected: worker.selectedServices.includes(serviceId),
+              subServices,
+            };
+          });
 
         setServices(mappedServices);
       }
@@ -275,8 +475,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // GPS Location Stream (matches backend POST /workers/location)
   const hasRealGpsFixRef = React.useRef(false);
   const [workerLocation, setWorkerLocation] = useState<{ lat: number; lng: number }>({
-    lat: 17.447812,
-    lng: 78.373954,
+    lat: 0,
+    lng: 0,
   });
 
   /**
@@ -287,14 +487,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const profile = await workerApiService.getWorkerProfile();
       if (profile) {
-        const workerId = profile.workerId || profile.userId;
+        const workerId = profile.workerId || profile.id;
+        const userId = profile.userId || profile.user?.userId || apiClient.getUserId() || '';
         const fullName = profile.fullName || profile.user?.fullName || worker.name;
         const phone = profile.phoneNumber || profile.user?.phoneNumber || worker.phone;
         const email = profile.user?.email || worker.email;
+        const parsedPincodes = profile.workingPincodes
+          ? (profile.workingPincodes as string).split(',').map((s: string) => s.trim()).filter(Boolean)
+          : undefined;
+        const parsedServiceIds = Array.isArray(profile.serviceIds)
+          ? profile.serviceIds
+          : Array.isArray(profile.services)
+            ? profile.services.map((s: any) => s?.serviceId || s?.id || s).filter((v: any) => typeof v === 'string')
+            : undefined;
+        const parsedSubServiceIds = Array.isArray(profile.subServiceIds)
+          ? profile.subServiceIds
+          : undefined;
+
+        const kycSubmitted = Boolean(
+          profile.isVerified ||
+            profile.kycStatus === 'APPROVED' ||
+            profile.kycStatus === 'PENDING'
+        );
 
         setWorker((prev) => ({
           ...prev,
-          id: workerId || prev.id,
+          id: workerId || '',
+          userId: userId || prev.userId,
           name: fullName,
           phone,
           email,
@@ -302,39 +521,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           rating: typeof profile.rating === 'number' ? profile.rating : prev.rating,
           completedJobsCount: typeof profile.jobsCompleted === 'number' ? profile.jobsCompleted : prev.completedJobsCount,
           isVerified: profile.isVerified ?? prev.isVerified,
-          isKycVerified: profile.isVerified ?? prev.isKycVerified,
+          isKycVerified: kycSubmitted || prev.isKycVerified,
+          selectedServices: parsedServiceIds ?? prev.selectedServices,
+          subServiceIds: parsedSubServiceIds ?? prev.subServiceIds,
           availability: {
             ...prev.availability,
             isOnline: profile.isOnline ?? prev.availability.isOnline,
           },
-          workingPincodes: profile.workingPincodes
-            ? (profile.workingPincodes as string).split(',').map((s: string) => s.trim()).filter(Boolean)
-            : prev.workingPincodes,
+          workingPincodes: parsedPincodes ?? prev.workingPincodes,
         }));
 
-        if (profile.workingPincodes) {
-          const codes = (profile.workingPincodes as string)
-            .split(',')
-            .map((s: string) => s.trim())
-            .filter(Boolean);
-          if (codes.length > 0) {
-            setWorkingPincodes(codes);
-          }
+        if (parsedPincodes && parsedPincodes.length > 0) {
+          setWorkingPincodes(parsedPincodes);
         }
 
-        if (profile.userId) {
-          apiClient.setUserId(profile.userId);
+        if (userId) {
+          apiClient.setUserId(userId);
         }
 
         const currentToken = apiClient.getAuthToken();
-        if (currentToken && (profile.userId || workerId)) {
-          storageService.saveAuthSession(currentToken, profile.userId || workerId, {
+        if (currentToken && (userId || workerId)) {
+          storageService.saveAuthSession(currentToken, userId || workerId, {
             ...worker,
             id: workerId || worker.id,
+            userId: userId || worker.userId,
             name: fullName,
             phone,
             email,
             isVerified: profile.isVerified ?? worker.isVerified,
+            workingPincodes: parsedPincodes ?? worker.workingPincodes,
           });
         }
 
@@ -368,7 +583,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .map(mapBackendBookingToJob)
           .filter((j) => {
             const key = j.bookingId || j.id;
-            if (!key || seen.has(key)) return false;
+            if (!key || seen.has(key) || claimedBookingIdsRef.current.has(key)) return false;
             seen.add(key);
             return true;
           });
@@ -394,7 +609,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         hasRealGpsFixRef.current = true;
         setLocationData(loc);
         setWorkerLocation({ lat: loc.latitude, lng: loc.longitude });
-        await workerApiService.updateLiveLocation(loc.latitude, loc.longitude);
+        const primaryZone = workingPincodes[0] || worker.workingPincodes?.[0];
+        await workerApiService.updateLiveLocation(loc.latitude, loc.longitude, primaryZone);
         alertFeedbackService.playTouchFeedback('light');
         setActiveBannerAlert(`📍 Location refreshed: ${loc.locality}, ${loc.city}`);
       }
@@ -406,6 +622,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Low-Connectivity Caching & Session: Restore active job, duty status, and auth session
   useEffect(() => {
     const restorePersistedState = async () => {
+      let backendDutyResolved = false;
+      let hasWorkerRecord = false;
       try {
         const authSession = await storageService.loadAuthSession();
         if (authSession.token && authSession.userId && isJwtToken(authSession.token)) {
@@ -415,16 +633,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (authSession.workerProfile) {
             setWorker(authSession.workerProfile);
           }
-          // Fetch live worker profile from backend GET /workers/profile
-          await fetchWorkerProfile().catch(() => {});
+          // Fetch live worker profile from backend GET /workers/profile (authoritative duty status)
+          const liveProfile = await fetchWorkerProfile().catch(() => null);
+          if (liveProfile && typeof liveProfile.isOnline === 'boolean') {
+            backendDutyResolved = true;
+          }
+          hasWorkerRecord = Boolean(
+            liveProfile?.workerId ||
+              (authSession.workerProfile?.id && authSession.workerProfile.id !== authSession.userId)
+          );
         } else {
           apiClient.setAuthToken(null);
-          const defaultUid =
-            authSession.userId || worker?.userId || worker?.id || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-          apiClient.setUserId(defaultUid);
-          if (authSession.workerProfile) {
-            setWorker(authSession.workerProfile);
-          }
+          apiClient.setUserId(null);
+          setIsAuthenticated(false);
         }
 
         let restoredJob: Job | null = null;
@@ -465,19 +686,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveJob(null);
           await storageService.clearActiveJob();
         }
-        const cachedDuty = await storageService.loadDutyStatus();
-        if (cachedDuty !== null) {
-          setWorker((prev) => ({
-            ...prev,
-            availability: { ...prev.availability, isOnline: cachedDuty },
-          }));
+        // When the backend has not answered yet, the partner is NOT shown as online. A duty flag cached on the phone
+        // is not authoritative (it is how "Online · Receiving jobs" appeared next to an unfinished setup); the
+        // availability card shows "Checking your status…" until GET /workers/eligibility replies.
+        if (!backendDutyResolved) {
+          console.log('[AppContext] backend duty status not resolved yet; ignoring the cached duty flag');
         }
       } catch (err) {
         console.warn('[AppContext] Error restoring persisted state:', err);
       } finally {
         fetchServicesCatalog();
-        fetchAvailabilityData();
-        fetchAllScheduleSlots();
+        if (apiClient.hasSignedSession() && hasWorkerRecord) {
+          fetchAvailabilityData();
+          fetchAllScheduleSlots();
+        }
         fcmService.getFCMToken().catch(() => {});
       }
     };
@@ -495,15 +717,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Real-time WebSocket Order Subscription
   useEffect(() => {
-    const targetUserId = apiClient.getUserId() || worker.userId || worker.id || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    if (targetUserId) {
+    const targetUserId = apiClient.getUserId() || worker.userId || worker.id;
+    if (isAuthenticated && targetUserId) {
       webSocketService.connect(targetUserId, worker.id);
     }
 
     const unsubWs = webSocketService.onNewJobRequest((payload) => {
       console.log('[AppContext] Real-time job request received via WebSocket:', payload);
-      alertFeedbackService.playJobAlertFeedback();
+      const statusRaw = String(payload?.status || '').toUpperCase();
+      const eventTypeRaw = String(payload?.type || '').toUpperCase();
+      if (statusRaw === 'CONFIRMED' || eventTypeRaw === 'SCHEDULED_BOOKING_CONFIRMED') {
+        alertFeedbackService.playJobAlertFeedback();
+        const serviceLabel = payload?.serviceName || 'Scheduled Service';
+        setActiveBannerAlert(`📅 Scheduled booking confirmed: ${serviceLabel}`);
+        addNotification({
+          title: '📅 Scheduled Booking Confirmed!',
+          body: `${serviceLabel} at ${payload?.customerAddress || 'Customer Location'}. Check your Slots tab.`,
+          type: 'job',
+          jobId: payload?.bookingId,
+        });
+        fetchAllScheduleSlots().catch(() => {});
+        return;
+      }
+
       const newJob = mapBackendBookingToJob(payload);
+      if (claimedBookingIdsRef.current.has(newJob.bookingId || newJob.id)) return;
+      alertFeedbackService.playJobAlertFeedback();
       setJobRequests((prev) => {
         const exists = prev.some((j) => (j.bookingId || j.id) === (newJob.bookingId || newJob.id));
         if (exists) return prev;
@@ -521,7 +760,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       unsubWs();
     };
-  }, [worker.id, worker.userId]);
+  }, [isAuthenticated, worker.id, worker.userId]);
 
   // Low-Connectivity Caching: Persist active job whenever its state progresses or updates
   useEffect(() => {
@@ -552,6 +791,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         immediateTimer = setTimeout(() => {
           fetchJobRequests().catch(() => {});
+          fetchAllScheduleSlots().catch(() => {});
         }, 100);
       }
 
@@ -570,10 +810,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .catch(() => {});
       }, 20000);
 
-      // Poll incoming job dispatch requests every 15s (WebSocket handles instant push)
+      // Poll incoming job dispatch requests & scheduled slots every 15s (WebSocket handles instant push)
       requestsInterval = setInterval(() => {
         if (!apiClient.hasSignedSession()) return;
         fetchJobRequests().catch(() => {});
+        fetchAllScheduleSlots().catch(() => {});
       }, 15000);
     }
 
@@ -615,8 +856,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       subServiceIds: allSelectedSubServiceIds,
     }));
 
-    // Side effect outside state updater so React StrictMode never fires duplicate POST calls
-    if (apiClient.hasSignedSession()) {
+    // Side effect outside state updater so React StrictMode never fires duplicate POST calls.
+    // Skip during early Step 4 onboarding before a workers row exists; Step 4 Continue and Step 5 persist services/KYC.
+    if (apiClient.hasSignedSession() && Boolean(worker.id)) {
       workerApiService
         .updateWorkerServices(updated, allSelectedSubServiceIds, worker.workingPincodes)
         .catch(() => {});
@@ -633,7 +875,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .map((p) => p.trim())
         .filter((p) => /^\d{6}$/.test(p));
       if (apiClient.hasSignedSession()) {
-        await workerApiService.updateWorkerServices(worker.selectedServices, undefined, cleaned);
+        await workerApiService.updateWorkerServices(
+          worker.selectedServices,
+          worker.subServiceIds?.length ? worker.subServiceIds : undefined,
+          cleaned
+        );
       }
       setWorkingPincodes(cleaned);
       setWorker((prev) => ({
@@ -647,32 +893,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const toggleOnlineStatus = async () => {
-    const nextStatus = !worker.availability.isOnline;
+  const toggleOnlineStatus = async (explicitNext?: boolean) => {
+    const prevStatus = worker.availability.isOnline;
+    const nextStatus = typeof explicitNext === 'boolean' ? explicitNext : !prevStatus;
     alertFeedbackService.playTouchFeedback('medium');
 
-    // 1. Instantly update UI state with zero delay
-    setWorker((prev) => ({
-      ...prev,
-      availability: {
-        ...prev.availability,
-        isOnline: nextStatus,
-      },
-    }));
-    useWorkerStore.getState().setOnlineStatus(nextStatus);
-    setGpsStatus(nextStatus ? 'online' : 'offline');
-    storageService.saveDutyStatus(nextStatus);
-
-    if (!nextStatus) {
-      locationService.stopLiveTracking();
-    }
-
-    // 2. Perform backend update and GPS sync asynchronously
     try {
       let coords: { lat: number; lng: number } | undefined;
 
       if (nextStatus) {
-        // Request/check permission and get fresh location synchronously only if cached/quick, without dummy Madhapur fallback
         const hasPerm = await locationService.checkPermission().catch(() => false);
         if (!hasPerm) {
           await locationService.requestPermission().catch(() => false);
@@ -692,21 +921,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const res = await workerApiService.updateDutyStatus(nextStatus, coords);
-      const updatedOnline = res?.isOnline !== undefined ? res.isOnline : nextStatus;
+      // Only what the backend confirms. (updateDutyStatus throws when the answer does not say; it no longer falls
+      // back to the value that was requested, which is how a refused or lost request used to look like "Online".)
+      const updatedOnline = res.isOnline;
+
+      setWorker((prev) => ({
+        ...prev,
+        availability: {
+          ...prev.availability,
+          isOnline: updatedOnline,
+        },
+      }));
+      useWorkerStore.getState().setOnlineStatus(updatedOnline);
       storageService.saveDutyStatus(updatedOnline);
 
       if (updatedOnline) {
         setGpsStatus('online');
+        const primaryZone = workingPincodes[0] || worker.workingPincodes?.[0];
+        if (coords) {
+          workerApiService.sendLocationHeartbeat(coords.lat, coords.lng, primaryZone).catch(() => {});
+        }
         const targetId = apiClient.getUserId() || worker.userId || worker.id;
-        webSocketService.connect(targetId, worker.id);
+        if (targetId) {
+          webSocketService.connect(targetId, worker.id);
+        }
         fetchJobRequests().catch(() => {});
       } else {
         setGpsStatus('offline');
         locationService.stopLiveTracking();
       }
+      // Ask the backend again: "Online" on screen means ONLINE_READY from the backend, not "the switch was flipped".
+      void refreshEligibility();
     } catch (err: any) {
       const errorMsg = err?.response?.data?.message || err?.message || 'Server rejected duty status update.';
-      console.warn('[AppContext] toggleOnlineStatus sync notice:', errorMsg);
+      console.warn('[AppContext] toggleOnlineStatus rejected by server:', errorMsg);
+      setWorker((prev) => ({
+        ...prev,
+        availability: {
+          ...prev.availability,
+          isOnline: prevStatus,
+        },
+      }));
+      useWorkerStore.getState().setOnlineStatus(prevStatus);
+      setGpsStatus(prevStatus ? 'online' : 'offline');
+
+      // The backend refused because something is missing (verification, services, PIN codes, location, a pause):
+      // stay offline and say exactly what, with a way to fix location.
+      const refusal = parseNotEligibleError(err?.response?.data);
+      if (refusal) {
+        void refreshEligibility();
+        const lines = refusal.missing.length > 0
+          ? refusal.missing.map((m) => `• ${m.message}`).join('\n')
+          : refusal.message;
+        const buttons: Array<{ text: string; onPress?: () => void }> = [{ text: 'OK' }];
+        if (hasLocationRequirement(refusal.missing)) {
+          buttons.unshift({ text: 'Open settings', onPress: () => { void Linking.openSettings(); } });
+        }
+        Alert.alert("You can't go online yet", lines, buttons);
+        return;
+      }
+
+      const isProfileOrKycMissing =
+        err?.response?.status === 404 ||
+        /worker profile not found|kyc/i.test(errorMsg);
+      Alert.alert(
+        isProfileOrKycMissing ? 'Complete Partner Setup' : 'Duty Status Not Updated',
+        isProfileOrKycMissing
+          ? `${errorMsg}\n\nPlease complete your partner registration and KYC setup before going online.`
+          : errorMsg
+      );
     }
   };
 
@@ -719,6 +1002,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         workerApiService.getWeeklyAvailability(),
         workerApiService.getTimeOff(),
       ]);
+      setAvailabilityError(null);
+      if (Array.isArray(schedule)) {
+        // An empty answer is a real answer (nothing configured): it replaces whatever was shown before.
+        setWeeklySchedule(schedule);
+      }
       if (Array.isArray(schedule) && schedule.length > 0) {
         setWeeklySchedule(schedule);
         const activeDays = schedule
@@ -739,6 +1027,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch (err) {
       console.warn('[AppContext] fetchAvailabilityData notice:', err);
+      // Keep what was shown before and SAY the refresh failed; never substitute made-up hours.
+      setAvailabilityError("Couldn't load your working hours.");
     }
   };
 
@@ -831,8 +1121,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAllScheduleSlots(slots);
       setTodaySchedule(today);
       setUpcomingSchedule(upcoming);
+      setSlotsError(null);
     } catch (err) {
       console.warn('[AppContext] fetchAllScheduleSlots error:', err);
+      // An empty list now always means "nothing scheduled"; a failure is reported separately.
+      setSlotsError("Couldn't load your bookings and slots.");
     }
   };
 
@@ -902,29 +1195,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     aadhaarDocUrl: string;
     bankAccountNo: string;
     bankIfsc: string;
-    subServiceIds: string[];
+    serviceIds?: string[];
+    subServiceIds?: string[];
   }) => {
     try {
-      const res = await workerApiService.registerKyc(kycData);
+      const res = await workerApiService.registerKyc({
+        ...kycData,
+        serviceIds: kycData.serviceIds ?? worker.selectedServices,
+        subServiceIds: kycData.subServiceIds ?? worker.subServiceIds,
+      });
+      const isKycSubmitted = Boolean(
+        res?.isVerified || res?.kycStatus === 'APPROVED' || res?.kycStatus === 'PENDING'
+      );
       setWorker((prev) => {
         const next = {
           ...prev,
+          id: res?.workerId || prev.id,
           isVerified: res?.isVerified ?? prev.isVerified,
-          isKycVerified: res?.isVerified ?? prev.isKycVerified,
+          isKycVerified: isKycSubmitted || prev.isKycVerified,
           rating: res?.rating ?? prev.rating,
           completedJobsCount: res?.jobsCompleted ?? prev.completedJobsCount,
         };
         const token = apiClient.getAuthToken();
-        const userId = apiClient.getUserId() || next.id;
+        const userId = apiClient.getUserId() || next.userId || next.id;
         if (token && userId) {
           storageService.saveAuthSession(token, userId, next);
         }
         return next;
       });
       return res;
-    } catch (err) {
-      console.warn('[AppContext] submitKycRegistration notice:', err);
-      return null;
+    } catch (err: any) {
+      console.warn('[AppContext] submitKycRegistration error:', err?.response?.data?.message || err?.message || err);
+      throw err;
     }
   };
 
@@ -938,6 +1240,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Real Booking UUID: Always use the bookingId from the accepted dispatch
     const bId = resolveBookingUuid(job.bookingId, job.id, jobId);
+    if (claimedBookingIdsRef.current.has(bId)) return;
+    claimedBookingIdsRef.current.add(bId);
 
     const acceptedJob: Job = {
       ...job,
@@ -979,6 +1283,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       fetchSchedules().catch(() => {});
     } catch (err: any) {
+      // A failed response does not prove the job was lost: the server also refuses a
+      // repeat accept from the worker who already holds it. Check before rolling back.
+      let couldVerify = true;
+      const assigned: any[] = await workerApiService.getWorkerJobsStrict().catch(() => {
+        couldVerify = false;
+        return [];
+      });
+      const alreadyMine = assigned.some(
+        (b: any) =>
+          (b.bookingId || b.id) === bId &&
+          ['accepted', 'confirmed', 'on_the_way', 'arrived', 'in_progress'].includes(
+            String(b.status).toLowerCase()
+          )
+      );
+      if (alreadyMine) {
+        fetchSchedules().catch(() => {});
+        return;
+      }
+
+      // If the server answered with a client error (409 taken, 400/403/404) the booking is not ours. If we simply
+      // could not reach it to check (offline, timeout, 5xx) the accept may well have gone through: do NOT undo a
+      // real assignment. Keep the job, say so, and let the next sync settle it.
+      const answeredStatus = err?.status ?? err?.response?.status;
+      const serverSaidNo = typeof answeredStatus === 'number' && answeredStatus >= 400 && answeredStatus < 500;
+      if (!couldVerify && !serverSaidNo) {
+        console.warn('[AppContext] acceptJob could not be confirmed either way; keeping the job:', err?.message);
+        setActiveBannerAlert('Checking your booking with HomeEase… pull down to refresh if it does not update.');
+        return;
+      }
+
+      claimedBookingIdsRef.current.delete(bId);
       console.warn('[AppContext] acceptJob backend sync error:', err);
       const isConflict = err?.status === 409 || err?.isConflict || err?.response?.status === 409;
       const errorMsg = isConflict ? "Another partner accepted this job faster." : (err?.response?.data?.message || err?.message || "Failed to accept booking.");
@@ -995,6 +1330,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       jobRequests.find((j) => j.id === jobId || j.bookingId === jobId) ||
       (activeJob && (activeJob.id === jobId || activeJob.bookingId === jobId) ? activeJob : undefined);
     const bId = resolveBookingUuid(job?.bookingId, jobId);
+    claimedBookingIdsRef.current.delete(bId);
 
     setJobRequests((prev) => prev.filter((j) => j.id !== jobId && j.bookingId !== jobId));
     if (activeJob && (activeJob.id === jobId || activeJob.bookingId === jobId || resolveBookingUuid(activeJob.bookingId, activeJob.id) === bId)) {
@@ -1084,6 +1420,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         foundSubService = match;
         break;
       }
+      if (cat.id === subServiceId || cat.defaultSubServiceId === subServiceId) {
+        foundSubService = {
+          id: cat.defaultSubServiceId || cat.id,
+          name: cat.name,
+          price: cat.basePrice,
+        };
+        break;
+      }
     }
 
     if (!foundSubService) {
@@ -1139,8 +1483,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // travelling while an unawaited API call could fail (401/403/409/500) silently.
     // A customer then remained on STANDBY while the worker believed travel had started.
     if (newStatus === 'travelling' && activeJob.status !== 'travelling') {
-      const currentWorkerId = worker.id || worker.userId;
-      if (activeJob.workerId && currentWorkerId && activeJob.workerId !== currentWorkerId) {
+      const assignedMatchesWorker =
+        !activeJob.workerId ||
+        (!worker.id && !worker.userId) ||
+        activeJob.workerId === worker.id ||
+        activeJob.workerId === worker.userId;
+      if (!assignedMatchesWorker) {
         throw new Error('This booking is not assigned to your account.');
       }
       await workerApiService.startTravelling(bId);
@@ -1193,20 +1541,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const bId = resolveBookingUuid(activeJob.bookingId, activeJob.id);
-    workerTrackingLifecycle.stopTracking(bId);
 
     // End-to-end Backend Job Complete (POST /workers/bookings/{bookingId}/complete)
+    // The proof photos are uploaded for real. A failed upload stops the completion with a clear message: it is no
+    // longer swallowed, which used to let a job "complete" with no evidence stored at all.
     try {
       if (completionData.beforeImageUri) {
-        await workerApiService.uploadJobProof(bId, completionData.beforeImageUri, 'before').catch(() => {});
+        await workerApiService.uploadJobProof(bId, completionData.beforeImageUri, 'before');
       }
       if (completionData.afterImageUri) {
-        await workerApiService.uploadJobProof(bId, completionData.afterImageUri, 'after').catch(() => {});
+        await workerApiService.uploadJobProof(bId, completionData.afterImageUri, 'after');
       }
-      await workerApiService.completeBooking(bId);
-    } catch (err) {
-      console.warn('[AppContext] completeBooking backend sync notice:', err);
+    } catch (err: any) {
+      console.warn('[AppContext] job proof upload failed:', err?.message);
+      throw new Error("We couldn't upload your photos. Check your connection and try again.");
     }
+    // The server decides whether the job is complete. Nothing local (status, earnings, wallet) changes until it
+    // agrees; a refusal is thrown to the completion screen. If only the response was lost, the booking already
+    // reads COMPLETED, so a retry does not get stuck.
+    try {
+      await workerApiService.completeBooking(bId);
+    } catch (err: any) {
+      const current = await workerApiService.getBookingDetails(bId);
+      if (current?.status !== 'COMPLETED') {
+        throw new Error(err?.response?.data?.message || err?.message || 'The server did not complete this job.');
+      }
+    }
+    workerTrackingLifecycle.stopTracking(bId);
 
     const finishedJob: Job = {
       ...activeJob,
@@ -1230,53 +1591,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       completedJobsCount: prev.completedJobsCount + 1,
     }));
 
-    // Credit earnings & wallet
-    const payout = activeJob.netPayout;
-    setWallet((prev) => ({
-      ...prev,
-      availableBalance: prev.availableBalance + payout,
-      transactions: [
-        {
-          id: `tx-${Date.now()}`,
-          transactionId: `TXN-${Math.floor(1000000 + Math.random() * 9000000)}`,
-          title: `Job Payout: ${activeJob.serviceName} (${activeJob.jobId})`,
-          type: 'credit',
-          amount: payout,
-          date: 'Today',
-          time: nowTime,
-          status: 'success',
-          paymentMethod: 'Direct Wallet Credit',
-        },
-        ...prev.transactions,
-      ],
-    }));
-
-    // Update daily earnings
-    setEarnings((prev) => ({
-      ...prev,
-      daily: {
-        ...prev.daily,
-        netPayout: prev.daily.netPayout + payout,
-        totalGross: prev.daily.totalGross + activeJob.price,
-        commission: prev.daily.commission + activeJob.commission,
-        completedJobs: prev.daily.completedJobs + 1,
-      },
-    }));
+    // No wallet credit, transaction or earnings figure is made up here. The old code added the estimated payout to
+    // the wallet balance and invented a transaction with a random "TXN-" id. Payments are still pending, so the
+    // wallet and earnings shown come only from the backend, refreshed below.
 
     // Clear active job in memory and persistent storage
     setActiveJob(null);
     storageService.clearActiveJob();
     alertFeedbackService.playSuccessFeedback();
 
-    // Notify
     addNotification({
-      title: '💰 Job Completed & Paid!',
-      body: `₹${payout} credited to your wallet for ${activeJob.jobId}.`,
-      type: 'payment',
+      title: '✅ Job completed',
+      body: `Booking #${activeJob.jobId} is complete. Your earnings appear once it is settled.`,
+      type: 'job',
       jobId: activeJob.id,
     });
 
-    setActiveBannerAlert(`🎉 ₹${payout} successfully credited to your wallet!`);
+    setActiveBannerAlert('🎉 Job completed. Your earnings update once it is settled.');
+    void fetchEarningsOverview();
   };
 
   const fetchEarningsOverview = async () => {
@@ -1361,8 +1693,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     storageService.clearAuthSession();
     storageService.clearActiveJob();
     apiClient.clearSession();
+    claimedBookingIdsRef.current.clear();
     setIsAuthenticated(false);
   };
+
+  // The saved account is missing on the server: drop its cached data and ask for a new OTP sign-in.
+  useEffect(
+    () =>
+      apiClient.onSessionInvalid(() => {
+        logout();
+        webSocketService.disconnect();
+        storageService.saveDutyStatus(false);
+        setWorker(INITIAL_WORKER_PROFILE);
+        setWorkingPincodes([]);
+        setActiveJob(null);
+        setJobRequests([]);
+        router.replace('/login');
+        Alert.alert('Sign In Again', 'Your account was not found on the server. Please sign in again.');
+      }),
+    []
+  );
 
   const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length;
 
@@ -1381,7 +1731,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleServiceSelection,
         updateAvailability,
         toggleOnlineStatus,
+        eligibility,
+        refreshEligibility,
         weeklySchedule,
+        availabilityError,
+        slotsError,
         timeOffList,
         todaySchedule,
         upcomingSchedule,

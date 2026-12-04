@@ -2,7 +2,9 @@
  * TrackingLifecycleManager.ts - Worker App: live GPS broadcasting for ONE booking while the partner travels.
  *
  *  - Foreground watcher + Android foreground-service background task (expo-location / expo-task-manager).
- *  - Adaptive cadence (trackingPolicy.uploadIntervalMs): 2-12 s depending on speed and distance to the customer.
+ *  - Cadence (trackingPolicy.uploadIntervalMs): every 5 s while travelling, 3 s near the customer. The OS watchers
+ *    use no distance filter, so a partner waiting at a signal keeps reporting; uploads are throttled here.
+ *  - Rejected or missing fixes are shown to the partner (WEAK_GPS) rather than dropped silently.
  *  - Offline: keeps only the newest unsent fix and retries with exponential backoff (2 s -> 30 s).
  *  - Server answers drive the loop: 401 -> sign in again; 403/409/410 -> tracking is over (arrived / not assigned /
  *    cancelled); 422 -> that one fix was rejected; 429/5xx/network -> retry.
@@ -22,17 +24,20 @@ import { storageService } from './storageService';
 import {
   LatestFixBuffer,
   classifyUploadResponse,
+  describeUpload,
   distanceMeters,
   headingDelta,
   nextBackoffMs,
   shouldUpload,
   uploadIntervalMs,
+  TRAVEL_UPLOAD_INTERVAL_MS,
   type PendingFix,
   type UploadOutcome,
 } from './trackingPolicy';
 
 export const BACKGROUND_TRACKING_TASK = 'HOMEEASE_WORKER_BACKGROUND_LOCATION';
 const ACTIVE_BOOKING_KEY = '@homeease/live-tracking/active-booking';
+const ACTIVE_DEST_KEY = '@homeease/live-tracking/active-destination';
 
 export interface WorkerLocationFrame {
   latitude: number;
@@ -50,6 +55,8 @@ export type TrackingState =
   | 'STARTING'
   | 'LIVE'
   | 'RETRYING'
+  /** GPS fixes are missing, or the server keeps rejecting them: the customer is not seeing the partner. */
+  | 'WEAK_GPS'
   | 'PERMISSION_DENIED'
   | 'GPS_DISABLED'
   | 'AUTH_REQUIRED'
@@ -66,8 +73,14 @@ export interface TrackingStatus {
 
 type Destination = { lat?: number; lng?: number; latitude?: number; longitude?: number };
 
+const REJECTED_FIXES_BEFORE_WARNING = 3;
+/** Same live window as the server. */
+const STALE_FIX_MS = 30_000;
+
 class WorkerTrackingLifecycleManager {
   private static instance: WorkerTrackingLifecycleManager;
+  private rejectedInARow = 0;
+  private firstUploadLogged = false;
 
   private activeBookingId: string | null = null;
   private destination: { lat: number; lng: number } | null = null;
@@ -177,9 +190,16 @@ class WorkerTrackingLifecycleManager {
     this.lastSent = null;
     this.lastSentAt = null;
     this.retryAttempt = 0;
+    this.rejectedInARow = 0;
+    this.firstUploadLogged = false;
     this.setStatus({ state: 'STARTING', bookingId, lastFixAt: null, lastUploadAt: null, message: undefined });
     try {
       await AsyncStorage.setItem(ACTIVE_BOOKING_KEY, bookingId);
+      if (dest) {
+        await AsyncStorage.setItem(ACTIVE_DEST_KEY, JSON.stringify(dest));
+      } else {
+        await AsyncStorage.removeItem(ACTIVE_DEST_KEY);
+      }
     } catch {
       // persistence is best effort
     }
@@ -202,7 +222,7 @@ class WorkerTrackingLifecycleManager {
     // 3. Foreground watcher
     try {
       this.foregroundSubscription = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.High, timeInterval: 2_000, distanceInterval: 3 },
+        { accuracy: Location.Accuracy.High, timeInterval: 1_000, distanceInterval: 0 },
         (loc) => void this.handleGpsFix(loc.coords, loc.timestamp)
       );
     } catch (e: any) {
@@ -218,8 +238,8 @@ class WorkerTrackingLifecycleManager {
         if (!started) {
           await Location.startLocationUpdatesAsync(BACKGROUND_TRACKING_TASK, {
             accuracy: Location.Accuracy.High,
-            timeInterval: 3_000,
-            distanceInterval: 5,
+            timeInterval: TRAVEL_UPLOAD_INTERVAL_MS,
+            distanceInterval: 0,
             showsBackgroundLocationIndicator: true,
             pausesUpdatesAutomatically: false,
             foregroundService: {
@@ -251,8 +271,7 @@ class WorkerTrackingLifecycleManager {
     this.destination = null;
     this.onLocationCallback = null;
     this.buffer.clear();
-    if (this.retryTimer) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
+    this.clearRetryTimer();
     if (this.gpsWatchdog) clearInterval(this.gpsWatchdog);
     this.gpsWatchdog = null;
     try {
@@ -270,6 +289,7 @@ class WorkerTrackingLifecycleManager {
     }
     try {
       await AsyncStorage.removeItem(ACTIVE_BOOKING_KEY);
+      await AsyncStorage.removeItem(ACTIVE_DEST_KEY);
     } catch {
       // ignore
     }
@@ -290,30 +310,49 @@ class WorkerTrackingLifecycleManager {
     if (!location?.coords) return;
 
     // Android may re-create the JS runtime to deliver a headless location task.
-    // The API singleton then starts with no JWT even though the partner's session
-    // was saved on login. Recover the genuine stored JWT before GPS upload.
-    if (!apiClient.getAuthToken()) {
-      const session = await storageService.loadAuthSession();
-      if (!isJwtToken(session.token)) {
-        this.setStatus({ state: 'AUTH_REQUIRED', message: 'Sign in again to resume location sharing.' });
-        return;
-      }
-      apiClient.setAuthToken(session.token!.trim());
-      if (session.userId) apiClient.setUserId(session.userId);
-    }
-
-    if (!this.activeBookingId) {
-      try {
-        const restored = await AsyncStorage.getItem(ACTIVE_BOOKING_KEY);
-        if (restored) {
-          this.activeBookingId = restored;
-          this.setStatus({ state: 'STARTING', bookingId: restored });
+    // The API singleton then starts with no signed JWT even though the partner's
+    // session was saved on login. Recover the genuine stored JWT before GPS upload.
+    try {
+      if (!apiClient.hasSignedSession()) {
+        const session = await storageService.loadAuthSession();
+        if (!isJwtToken(session.token)) {
+          this.setStatus({ state: 'AUTH_REQUIRED', message: 'Sign in again to resume location sharing.' });
+          return;
         }
-      } catch {
-        // ignore
+        apiClient.setAuthToken(session.token!.trim());
+        if (session.userId) apiClient.setUserId(session.userId);
       }
+
+      if (!this.activeBookingId) {
+        try {
+          const restored = await AsyncStorage.getItem(ACTIVE_BOOKING_KEY);
+          if (restored) {
+            this.activeBookingId = restored;
+            this.setStatus({ state: 'STARTING', bookingId: restored });
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (!this.destination) {
+        try {
+          const rawDest = await AsyncStorage.getItem(ACTIVE_DEST_KEY);
+          if (rawDest) {
+            const parsed = JSON.parse(rawDest);
+            if (typeof parsed?.lat === 'number' && typeof parsed?.lng === 'number') {
+              this.destination = { lat: parsed.lat, lng: parsed.lng };
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      await this.handleGpsFix(location.coords, location.timestamp || Date.now());
+    } catch (e: any) {
+      console.warn('[TrackingLifecycle] background fix handling failed:', e?.message || e);
     }
-    await this.handleGpsFix(location.coords, location.timestamp || Date.now());
   }
 
   /** Accepts a device fix, notifies the screen, and uploads it when the adaptive policy says so. */
@@ -364,24 +403,44 @@ class WorkerTrackingLifecycleManager {
     const due = shouldUpload({
       nowMs: Date.now(),
       lastSentAtMs: this.lastSentAt,
-      intervalMs: uploadIntervalMs(fix.speed, toDest),
+      intervalMs: uploadIntervalMs(toDest),
       movedMeters: moved,
-      headingChangeDeg: headingDelta(this.lastSent?.heading, fix.heading),
+      // A standing phone's compass heading wanders; only a moving partner can be turning a corner.
+      headingChangeDeg: (fix.speed ?? 0) >= 0.5 ? headingDelta(this.lastSent?.heading, fix.heading) : 0,
     });
+    // While a retry is pending, always keep the newest position so the retry sends where the partner is now.
+    if (this.retryTimer) {
+      this.buffer.offer(fix);
+      return;
+    }
     if (!due) return;
 
     this.buffer.offer(fix);
-    if (!this.retryTimer) await this.flush();
+    await this.flush();
+  }
+
+  private clearRetryTimer(): void {
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
   }
 
   private async flush(): Promise<void> {
     const bookingId = this.activeBookingId;
     if (!bookingId || this.uploading) return;
     const fix = this.buffer.take(Date.now());
-    if (!fix) return;
+    if (!fix) {
+      this.clearRetryTimer();
+      return;
+    }
 
     this.uploading = true;
+    // Throttle from the moment of sending, so fixes arriving while this request is in flight do not queue a burst.
+    this.lastSentAt = Date.now();
     let outcome: UploadOutcome = 'RETRY';
+    let status: number | null = null;
+    let serverError: string | undefined;
     try {
       const res = await workerApiService.publishLiveLocation(
         bookingId,
@@ -392,25 +451,54 @@ class WorkerTrackingLifecycleManager {
         fix.accuracy,
         fix.timestamp
       );
+      status = res.status;
+      serverError = res.data?.message || res.data?.error;
       outcome = classifyUploadResponse(res.status);
-      if (outcome !== 'OK' && outcome !== 'RETRY') {
-        console.warn('[TrackingLifecycle] upload', res.status, res.data?.message || res.data?.error || '');
-      }
+    } catch (err: any) {
+      console.warn('[TrackingLifecycle] upload exception; preserving latest fix for retry:', err?.message || err);
+      outcome = 'RETRY';
     } finally {
       this.uploading = false;
     }
 
+    // Log the first result of a trip and every failure: status and cause only, never the token or coordinates.
+    const result = describeUpload(status, serverError);
+    if (!this.firstUploadLogged) {
+      this.firstUploadLogged = true;
+      console.log(`[TrackingLifecycle] first GPS upload: HTTP ${status ?? 'none'} (${result.cause})`);
+    } else if (result.cause !== 'OK') {
+      console.warn(`[TrackingLifecycle] GPS upload failed: HTTP ${status ?? 'none'} (${result.cause})`);
+    }
+
+    // If tracking stopped or switched bookings while the HTTP request was in flight, do not mutate state or spin timers.
+    if (this.activeBookingId !== bookingId) {
+      return;
+    }
+
     switch (outcome) {
       case 'OK':
+        this.clearRetryTimer();
         this.retryAttempt = 0;
+        this.rejectedInARow = 0;
         this.lastSent = fix;
-        this.lastSentAt = Date.now();
-        this.setStatus({ state: 'LIVE', lastUploadAt: this.lastSentAt, message: undefined });
+        this.setStatus({ state: 'LIVE', lastUploadAt: Date.now(), message: undefined });
+        if (this.buffer.peek()) {
+          void this.flush();
+        }
         return;
       case 'DROP_FRAME':
-        this.lastSentAt = Date.now();
+        this.clearRetryTimer();
+        this.retryAttempt = 0;
+        // One bad fix is normal; a run of them means the customer is seeing nothing, so say so.
+        if (++this.rejectedInARow >= REJECTED_FIXES_BEFORE_WARNING) {
+          this.setStatus({ state: 'WEAK_GPS', message: result.message });
+        }
+        if (this.buffer.peek()) {
+          void this.flush();
+        }
         return;
       case 'AUTH_REQUIRED':
+        this.clearRetryTimer();
         await this.stopTracking(bookingId, 'STOPPED', false);
         this.setStatus({
           state: 'AUTH_REQUIRED',
@@ -419,13 +507,17 @@ class WorkerTrackingLifecycleManager {
         return;
       case 'STOP_TRACKING':
         // arrived, cancelled, or this partner is no longer assigned: the server already closed the session
+        this.clearRetryTimer();
         await this.stopTracking(bookingId, 'STOPPED', false);
+        // Say why: a silent stop leaves the partner believing the customer can still see them.
+        this.setStatus({ state: 'ENDED', message: result.message });
         return;
       default: {
         // RETRY: keep the newest fix (a newer one may replace it meanwhile) and back off
         this.buffer.offer(fix);
+        this.clearRetryTimer();
         const wait = nextBackoffMs(this.retryAttempt++);
-        this.setStatus({ state: 'RETRYING', message: 'Connection problem. Retrying...' });
+        this.setStatus({ state: 'RETRYING', message: 'GPS PAUSED - Retrying delivery...' });
         this.retryTimer = setTimeout(() => {
           this.retryTimer = null;
           void this.flush();
@@ -452,6 +544,15 @@ class WorkerTrackingLifecycleManager {
     } else if (enabled && this.status.state === 'GPS_DISABLED') {
       this.setStatus({ state: 'STARTING', message: undefined });
       void workerApiService.reportDeviceStatus(bookingId, 'OK');
+    } else if (
+      this.status.state === 'LIVE' &&
+      this.status.lastFixAt !== null &&
+      Date.now() - this.status.lastFixAt > STALE_FIX_MS
+    ) {
+      this.setStatus({
+        state: 'WEAK_GPS',
+        message: 'No new GPS position for 30 seconds. Move to open sky and keep Location switched on.',
+      });
     }
   }
 }

@@ -105,9 +105,19 @@ class LocationService {
         return null;
       }
 
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
-      });
+      let position = await Promise.race<Location.LocationObject | null>([
+        Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000)),
+      ]).catch(() => null);
+
+      if (!position) {
+        position = await Location.getLastKnownPositionAsync().catch(() => null);
+      }
+      if (!position) {
+        return this.lastLocation;
+      }
 
       const { latitude, longitude, heading, speed, accuracy } = position.coords;
       let reverse = this.cachedGeocode;

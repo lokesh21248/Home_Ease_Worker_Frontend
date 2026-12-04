@@ -35,22 +35,64 @@ export function nextBackoffMs(attempt: number): number {
 }
 
 /**
- * Adaptive upload interval (battery vs. freshness):
- *  - close to the customer (<= 300 m): every 2 s, so the arrival geofence and the customer's map react quickly
- *  - stationary (< 0.5 m/s, e.g. at a signal): every 12 s
- *  - slow (< 4 m/s, walking / heavy traffic): every 5 s
- *  - moving: every 3 s
- *  - unknown speed: every 5 s
- * The server's live window is 30 s, so even the slowest cadence keeps the customer's map "live".
+ * Upload interval while travelling: every 5 s, moving or waiting (a partner held at a signal must stay live on the
+ * customer's map), tightening to 3 s within 300 m of the customer so the arrival check has fresh fixes.
  */
-export function uploadIntervalMs(speedMps: number | null | undefined, distanceToDestinationM?: number | null): number {
+export function uploadIntervalMs(distanceToDestinationM?: number | null): number {
   if (typeof distanceToDestinationM === 'number' && Number.isFinite(distanceToDestinationM) && distanceToDestinationM <= 300) {
-    return 2_000;
+    return NEAR_DESTINATION_INTERVAL_MS;
   }
-  if (typeof speedMps !== 'number' || !Number.isFinite(speedMps) || speedMps < 0) return 5_000;
-  if (speedMps < 0.5) return 12_000;
-  if (speedMps < 4) return 5_000;
-  return 3_000;
+  return TRAVEL_UPLOAD_INTERVAL_MS;
+}
+
+export const TRAVEL_UPLOAD_INTERVAL_MS = 5_000;
+export const NEAR_DESTINATION_INTERVAL_MS = 3_000;
+/** The OS delivers fixes slightly early or late; without slack a 5 s cadence silently becomes 6 s or more. */
+const UPLOAD_JITTER_MS = 400;
+
+export type UploadCause =
+  | 'OK'
+  | 'NETWORK'
+  | 'AUTH'
+  | 'NOT_ASSIGNED'
+  | 'ROUTE_OR_BOOKING_NOT_FOUND'
+  | 'LIFECYCLE'
+  | 'FIX_REJECTED'
+  | 'RATE_LIMITED'
+  | 'SERVER'
+  | 'UNEXPECTED';
+
+/**
+ * Names the cause of an upload result and the sentence to show the partner. Only the HTTP status and the server's
+ * validation text are used: never the token or the coordinates, so the result is safe to log.
+ */
+export function describeUpload(
+  status: number | null | undefined,
+  serverError?: string | null,
+): { cause: UploadCause; message: string } {
+  if (!status) return { cause: 'NETWORK', message: 'No connection to the tracking server. Retrying...' };
+  if (status >= 200 && status < 300) return { cause: 'OK', message: '' };
+  if (status === 401) return { cause: 'AUTH', message: 'Your session has expired. Sign in again to keep sharing your location.' };
+  if (status === 403) {
+    return { cause: 'NOT_ASSIGNED', message: 'The server says this booking is not assigned to you, so location sharing stopped.' };
+  }
+  if (status === 404) {
+    return { cause: 'ROUTE_OR_BOOKING_NOT_FOUND', message: 'The tracking server could not find this booking. The customer cannot see you.' };
+  }
+  if (status === 409 || status === 410) {
+    return { cause: 'LIFECYCLE', message: 'Tracking has ended for this booking (arrived, cancelled or completed).' };
+  }
+  if (status === 400 || status === 422) {
+    return {
+      cause: 'FIX_REJECTED',
+      message: /accuracy/i.test(serverError || '')
+        ? 'Weak GPS signal: the customer is not receiving your location. Move to open sky.'
+        : 'The server is rejecting your location. The customer cannot see you.',
+    };
+  }
+  if (status === 429) return { cause: 'RATE_LIMITED', message: 'Sending too often. Retrying...' };
+  if (status >= 500) return { cause: 'SERVER', message: 'Tracking server error. Retrying...' };
+  return { cause: 'UNEXPECTED', message: `Location upload failed (HTTP ${status}).` };
 }
 
 /** Smallest heading change, in degrees, between two compass bearings. */
@@ -74,7 +116,7 @@ export function shouldUpload(args: {
   const { nowMs, lastSentAtMs, intervalMs, movedMeters, headingChangeDeg } = args;
   if (lastSentAtMs === null) return true;
   const elapsed = nowMs - lastSentAtMs;
-  if (elapsed >= intervalMs) return true;
+  if (elapsed >= intervalMs - UPLOAD_JITTER_MS) return true;
   if (elapsed >= 1_500 && (movedMeters >= 50 || headingChangeDeg >= 30)) return true;
   return false;
 }

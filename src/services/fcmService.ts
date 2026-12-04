@@ -159,15 +159,14 @@ class FCMService {
       }
     }
 
-    // 3. Fallback mock token for development if no native push provider is installed
     if (!token) {
-      token = 'fcm_mock_token_' + Math.random().toString(36).substring(2, 12);
-      console.log('[FCMService] Using mock token (native push package not installed or in simulator)');
+      console.warn('[FCMService] No native push token available; skipping backend FCM registration.');
+      return '';
     }
 
     this.fcmToken = token;
 
-    // Register token with backend via POST /api/v1/user/fcm-token (or /api/v1/worker/fcm-token)
+    // Register real push token with backend
     try {
       await workerApiService.updateFcmToken(this.fcmToken);
       console.log('[FCMService] Successfully registered push token with backend');
@@ -274,9 +273,13 @@ class FCMService {
   }
 
   /**
-   * Helper method for UI simulation - triggers a mock FCM push event
+   * Development-only helper: triggers a mock FCM push event with a made-up job id. It does nothing in a production
+   * build, so a fake offer can never reach a real partner's screen.
    */
   public simulateIncomingJobNotification(customerName: string, serviceName: string, price: number) {
+    if (!__DEV__) {
+      return;
+    }
     const mockMessage: RemoteMessage = {
       messageId: `msg_${Date.now()}`,
       notification: {

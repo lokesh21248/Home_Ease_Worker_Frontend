@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -13,7 +13,7 @@ import { useApp } from '../../state/AppContext';
 type Props = NativeStackScreenProps<RootStackParamList, 'Splash'>;
 
 export const SplashScreen: React.FC<Props> = ({ navigation }) => {
-  const { isAuthenticated, setIsAuthenticated } = useApp();
+  const { isAuthenticated } = useApp();
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -26,14 +26,6 @@ export const SplashScreen: React.FC<Props> = ({ navigation }) => {
       return () => clearTimeout(timer);
     }
   }, [isAuthenticated, navigation]);
-
-  const handleSkipAuth = () => {
-    setIsAuthenticated(true);
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'MainTabs' }],
-    });
-  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
@@ -78,17 +70,6 @@ export const SplashScreen: React.FC<Props> = ({ navigation }) => {
           onPress={() => navigation.navigate('Login')}
           iconRight={<Ionicons name="arrow-forward-outline" size={18} color="#FFFFFF" />}
         />
-
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={handleSkipAuth}
-          style={styles.demoLink}
-        >
-          <View style={styles.skipButtonContainer}>
-            <Ionicons name="flash-outline" size={16} color={colors.primary} />
-            <Text style={styles.demoLinkText}>Skip & Enter Dashboard (Instant Access)</Text>
-          </View>
-        </TouchableOpacity>
 
         <View style={styles.trustRow}>
           <View style={styles.trustItem}>
@@ -189,26 +170,6 @@ const styles = StyleSheet.create({
   bottomContainer: {
     paddingHorizontal: spacing.lg,
     paddingBottom: spacing.lg,
-  },
-  demoLink: {
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-  },
-  skipButtonContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.primaryLight,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  demoLinkText: {
-    fontSize: 13,
-    color: colors.primary,
-    fontWeight: '700',
   },
   trustRow: {
     flexDirection: 'row',

@@ -3,6 +3,7 @@ import apiClient, { isJwtToken } from './client';
 import { API_ENDPOINTS, BASE_API_URL, BASE_TRACKING_URL } from './endpoints';
 import { resolveBookingUuid, isValidUuid } from '../utils/uuid';
 import { DaySchedule, TimeOffItem, WorkerScheduleSlot, WorkerTodaySchedule } from '../types';
+import { parseEligibility, type WorkerEligibility } from '../services/workerEligibility';
 
 export interface VerifyOtpResponse {
   token: string;
@@ -32,15 +33,17 @@ export interface KycRegistrationPayload {
   aadhaarDocUrl: string;
   bankAccountNo: string;
   bankIfsc: string;
-  subServiceIds: string[];
+  serviceIds?: string[];
+  subServiceIds?: string[];
 }
 
 export interface KycRegistrationResponse {
   workerId: string;
   isVerified: boolean;
-  isOnline: boolean;
-  rating: number;
-  jobsCompleted: number;
+  kycStatus?: string;
+  isOnline?: boolean;
+  rating?: number;
+  jobsCompleted?: number;
 }
 
 export interface DutyStatusResponse {
@@ -115,8 +118,27 @@ export class TrackingApiError extends Error {
   }
 }
 
+export function extractApiErrorMessage(error: any, fallback: string): string {
+  const serverMessage =
+    error?.response?.data?.message ||
+    error?.data?.message ||
+    error?.response?.data?.error;
+  if (typeof serverMessage === 'string' && serverMessage.trim()) {
+    return serverMessage.trim();
+  }
+  return error?.message || fallback;
+}
+
 class WorkerApiService {
   private inFlightRequests = new Map<string, Promise<any>>();
+
+  private getRequiredUserId(actionLabel: string = 'perform this action'): string {
+    const uid = apiClient.getUserId();
+    if (!apiClient.hasSignedSession() || !uid || !isValidUuid(uid)) {
+      throw new TrackingApiError('AUTH_REQUIRED', `Sign in with OTP to ${actionLabel}.`, 401);
+    }
+    return uid;
+  }
 
   /**
    * Deduplicate concurrent identical read requests so simultaneous screen mounts/focuses
@@ -149,8 +171,9 @@ class WorkerApiService {
         message: response.data?.message || 'OTP sent successfully to your mobile number.',
       };
     } catch (error: any) {
-      console.warn('[WorkerApi] sendOtp network notice:', error?.message);
-      throw new Error(error?.message || 'Failed to send OTP. Please check your network.');
+      const msg = extractApiErrorMessage(error, 'Failed to send OTP. Please check your network.');
+      console.warn('[WorkerApi] sendOtp network notice:', msg);
+      throw new Error(msg);
     }
   }
 
@@ -174,8 +197,9 @@ class WorkerApiService {
 
       return data;
     } catch (error: any) {
-      console.warn('[WorkerApi] verifyOtp network notice:', error?.message);
-      throw new Error(error?.message || 'Invalid OTP code.');
+      const msg = extractApiErrorMessage(error, 'Invalid OTP code.');
+      console.warn('[WorkerApi] verifyOtp network notice:', msg);
+      throw new Error(msg);
     }
   }
 
@@ -187,8 +211,9 @@ class WorkerApiService {
       const response = await apiClient.post(API_ENDPOINTS.AUTH.REGISTER, data);
       return response.data;
     } catch (error: any) {
-      console.warn('[WorkerApi] registerWorker notice:', error?.message);
-      throw new Error(error?.message || 'Failed to register worker profile.');
+      const msg = extractApiErrorMessage(error, 'Failed to register worker profile.');
+      console.warn('[WorkerApi] registerWorker notice:', msg);
+      throw new Error(msg);
     }
   }
 
@@ -206,16 +231,13 @@ class WorkerApiService {
   ): Promise<UploadDocResponse> {
     const validWorkerId = isValidUuid(workerId)
       ? workerId
-      : (apiClient.getUserId() || '9aaff45e-1baf-4f39-b26f-2fcd2b438f5b');
+      : this.getRequiredUserId('upload profile photo');
 
-    if (!fileUri || fileUri.startsWith('file://mock') || fileUri.startsWith('http')) {
-      const shortId = validWorkerId.slice(0, 8);
-      return {
-        url: fileUri.startsWith('http')
-          ? fileUri
-          : `https://gheiuyygjssqatziviix.supabase.co/storage/v1/object/public/homeease-worker-profile/${shortId}_avatar.png`,
-        bucket: 'homeease-worker-profile',
-      };
+    if (!fileUri || fileUri.startsWith('file://mock')) {
+      throw new Error('Please choose a real photo file before uploading.');
+    }
+    if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
+      return { url: fileUri, bucket: 'homeease-worker-profile' };
     }
 
     try {
@@ -244,15 +266,13 @@ class WorkerApiService {
   ): Promise<UploadDocResponse> {
     const validWorkerId = isValidUuid(workerId)
       ? workerId
-      : (apiClient.getUserId() || '9aaff45e-1baf-4f39-b26f-2fcd2b438f5b');
+      : this.getRequiredUserId('upload PAN document');
 
-    if (!fileUri || fileUri.startsWith('file://mock') || fileUri.startsWith('http')) {
-      return {
-        url: fileUri.startsWith('http')
-          ? fileUri
-          : `https://gheiuyygjssqatziviix.supabase.co/storage/v1/object/public/homeease-worker-kyc/pan/${validWorkerId}/pan_${Date.now()}.png`,
-        bucket: 'homeease-worker-kyc',
-      };
+    if (!fileUri || fileUri.startsWith('file://mock')) {
+      throw new Error('Please choose a real PAN document file before uploading.');
+    }
+    if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
+      return { url: fileUri, bucket: 'homeease-worker-kyc' };
     }
 
     try {
@@ -281,15 +301,13 @@ class WorkerApiService {
   ): Promise<UploadDocResponse> {
     const validWorkerId = isValidUuid(workerId)
       ? workerId
-      : (apiClient.getUserId() || '9aaff45e-1baf-4f39-b26f-2fcd2b438f5b');
+      : this.getRequiredUserId('upload Aadhaar document');
 
-    if (!fileUri || fileUri.startsWith('file://mock') || fileUri.startsWith('http')) {
-      return {
-        url: fileUri.startsWith('http')
-          ? fileUri
-          : `https://gheiuyygjssqatziviix.supabase.co/storage/v1/object/public/homeease-worker-kyc/aadhaar/${validWorkerId}/aadhaar_${Date.now()}.png`,
-        bucket: 'homeease-worker-kyc',
-      };
+    if (!fileUri || fileUri.startsWith('file://mock')) {
+      throw new Error('Please choose a real Aadhaar document file before uploading.');
+    }
+    if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
+      return { url: fileUri, bucket: 'homeease-worker-kyc' };
     }
 
     try {
@@ -312,34 +330,23 @@ class WorkerApiService {
    * 2.2 Submit Full KYC Details & Skill Tags: POST /workers/register-kyc
    */
   public async registerKyc(data: KycRegistrationPayload): Promise<KycRegistrationResponse> {
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    try {
-      const response = await apiClient.post<any>(
-        API_ENDPOINTS.WORKER.REGISTER_KYC,
-        { ...data, userId: activeUserId },
-        {
-          headers: { 'X-User-Id': activeUserId },
-          params: { userId: activeUserId },
-        }
-      );
-      const resData = (response.data as any)?.data ?? response.data;
-      return {
-        workerId: resData?.workerId || activeUserId,
-        isVerified: resData?.isVerified ?? false,
-        isOnline: resData?.isOnline ?? false,
-        rating: resData?.rating ?? 5.0,
-        jobsCompleted: resData?.jobsCompleted ?? 0,
-      };
-    } catch (error: any) {
-      console.warn('[WorkerApi] registerKyc notice:', error?.message);
-      return {
-        workerId: activeUserId,
-        isVerified: false,
-        isOnline: false,
-        rating: 5.0,
-        jobsCompleted: 0,
-      };
-    }
+    const activeUserId = this.getRequiredUserId('submit KYC registration');
+    const response = await apiClient.post<any>(
+      API_ENDPOINTS.WORKER.REGISTER_KYC,
+      { ...data, userId: activeUserId },
+      {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      }
+    );
+    const resData = (response.data as any)?.data ?? response.data;
+    return {
+      workerId: resData?.workerId || activeUserId,
+      isVerified: resData?.isVerified ?? false,
+      isOnline: resData?.isOnline ?? false,
+      rating: resData?.rating ?? 5.0,
+      jobsCompleted: resData?.jobsCompleted ?? 0,
+    };
   }
 
   /**
@@ -351,7 +358,7 @@ class WorkerApiService {
     }
     return this.coalesceRequest('workerProfile', async () => {
       try {
-        const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+        const activeUserId = this.getRequiredUserId('load worker profile');
         const response = await apiClient.get(API_ENDPOINTS.WORKER.PROFILE, {
           headers: {
             'X-User-Id': activeUserId,
@@ -413,7 +420,7 @@ class WorkerApiService {
     if (!apiClient.hasSignedSession()) {
       throw new TrackingApiError('AUTH_REQUIRED', 'Sign in with OTP to sync online duty status with dispatch.', 401);
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    const activeUserId = this.getRequiredUserId('sync duty status');
     try {
       const payload: any = {
         isOnline,
@@ -436,18 +443,68 @@ class WorkerApiService {
         }
       );
       const data = (response.data as any)?.data ?? response.data;
+      // The backend's answer is the only truth. If it does not say whether the partner is online, that is a failure,
+      // never "whatever was requested" (that fabricated success and let the app show Online without confirmation).
+      if (typeof data?.isOnline !== 'boolean') {
+        throw new TrackingApiError(
+          'DUTY_NOT_CONFIRMED',
+          'HomeEase did not confirm your availability. Please try again.',
+          502,
+        );
+      }
       return {
         workerId: data?.workerId || activeUserId,
-        isOnline: data?.isOnline ?? isOnline,
+        isOnline: data.isOnline,
       };
     } catch (error: any) {
-      const errorMsg =
-        error?.response?.data?.message ||
-        error?.data?.message ||
-        error?.message ||
-        'Failed to update duty status.';
+      const errorMsg = extractApiErrorMessage(error, 'Failed to update duty status.');
       console.warn('[WorkerApi] updateDutyStatus rejected by server:', errorMsg);
       throw error;
+    }
+  }
+
+  /**
+   * The backend's verdict on whether this partner can receive bookings: GET /workers/eligibility.
+   * Returns null when there is no signed-in session or the answer is not a well-formed verdict (= "unknown").
+   * Network errors propagate so the caller can tell "unknown" from "refused".
+   */
+  public async getEligibility(): Promise<WorkerEligibility | null> {
+    if (!apiClient.hasSignedSession()) return null;
+    const activeUserId = this.getRequiredUserId('check availability');
+    const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.ELIGIBILITY, {
+      headers: { 'X-User-Id': activeUserId },
+      params: { userId: activeUserId },
+    });
+    return parseEligibility((response.data as any)?.data ?? response.data);
+  }
+
+  /**
+   * Fetch Worker's Assigned Canonical Services: GET /workers/services
+   */
+  public async getWorkerServices(): Promise<{
+    workerId?: string;
+    serviceIds: string[];
+    serviceNames: string[];
+    subServiceIds: string[];
+    subServiceNames: string[];
+  } | null> {
+    if (!apiClient.hasSignedSession()) return null;
+    const activeUserId = this.getRequiredUserId('load worker services');
+    try {
+      const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.SERVICES_UPDATE, {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      });
+      const data = (response.data as any)?.data ?? response.data;
+      return {
+        workerId: data?.workerId,
+        serviceIds: Array.isArray(data?.serviceIds) ? data.serviceIds.map(String) : [],
+        serviceNames: Array.isArray(data?.serviceNames) ? data.serviceNames : [],
+        subServiceIds: Array.isArray(data?.subServiceIds) ? data.subServiceIds.map(String) : [],
+        subServiceNames: Array.isArray(data?.subServiceNames) ? data.subServiceNames : [],
+      };
+    } catch {
+      return null;
     }
   }
 
@@ -462,7 +519,7 @@ class WorkerApiService {
     if (!apiClient.hasSignedSession()) {
       throw new TrackingApiError('AUTH_REQUIRED', 'Sign in with OTP to sync services with the live server.', 401);
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    const activeUserId = this.getRequiredUserId('update services');
     try {
       const payload: any = {
         userId: activeUserId,
@@ -493,13 +550,14 @@ class WorkerApiService {
   /**
    * 3.2 GPS Location Heartbeat Ping: POST /workers/location & /workers/stream/ping
    */
-  public async sendLocationHeartbeat(lat: number, lng: number): Promise<string> {
+  public async sendLocationHeartbeat(lat: number, lng: number, zone?: string): Promise<string> {
     if (!apiClient.hasSignedSession()) {
-      return 'Preview mode location updated locally.';
+      throw new TrackingApiError('AUTH_REQUIRED', 'Signed session required for location heartbeat.', 401);
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    const activeUserId = this.getRequiredUserId('send location heartbeat');
+    const cleanZone = typeof zone === 'string' && zone.trim() ? zone.trim() : undefined;
 
-    // 1. Stream telemetry ping to /workers/stream/ping (Redis GEO set & 30s TTL heartbeat)
+    // 1. Stream telemetry ping to /workers/stream/ping (Redis GEO set & TTL heartbeat)
     apiClient.post(
       API_ENDPOINTS.WORKER.STREAM_PING,
       {
@@ -508,7 +566,7 @@ class WorkerApiService {
         lng,
         heading: 0,
         speed: 0,
-        zoneId: 'e1094038-f99a-4c91-9e73-04980757d558',
+        ...(cleanZone ? { zone: cleanZone } : {}),
       },
       {
         headers: { 'X-User-Id': activeUserId },
@@ -517,24 +575,20 @@ class WorkerApiService {
     ).catch(() => {});
 
     // 2. Duty location write
-    try {
-      const response = await apiClient.post(
-        API_ENDPOINTS.WORKER.LOCATION,
-        { lat, lng, userId: activeUserId },
-        {
-          headers: { 'X-User-Id': activeUserId },
-          params: { userId: activeUserId },
-        }
-      );
-      const data = (response.data as any)?.message || response.data;
-      return typeof data === 'string' ? data : 'Worker live location updated successfully.';
-    } catch (error: any) {
-      return 'Worker live location updated successfully.';
-    }
+    const response = await apiClient.post(
+      API_ENDPOINTS.WORKER.LOCATION,
+      { lat, lng, userId: activeUserId },
+      {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      }
+    );
+    const data = (response.data as any)?.message || response.data;
+    return typeof data === 'string' ? data : 'Worker live location updated successfully.';
   }
 
-  public async updateLiveLocation(lat: number, lng: number): Promise<string> {
-    return this.sendLocationHeartbeat(lat, lng);
+  public async updateLiveLocation(lat: number, lng: number, zone?: string): Promise<string> {
+    return this.sendLocationHeartbeat(lat, lng, zone);
   }
 
   // ==========================================
@@ -549,7 +603,7 @@ class WorkerApiService {
       return Promise.resolve([]);
     }
     return this.coalesceRequest('jobRequests', async () => {
-      const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+      const activeUserId = this.getRequiredUserId('load job requests');
       try {
         const response = await apiClient.get<any[]>(API_ENDPOINTS.BOOKINGS.REQUESTS, {
           headers: { 'X-User-Id': activeUserId },
@@ -567,20 +621,28 @@ class WorkerApiService {
    * 4.0b Get Worker Assigned Bookings: GET /workers/me/jobs
    */
   public async getWorkerJobs(): Promise<any[]> {
-    if (!apiClient.hasSignedSession()) {
-      return [];
-    }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
     try {
-      const response = await apiClient.get<any[]>(API_ENDPOINTS.BOOKINGS.JOBS, {
-        headers: { 'X-User-Id': activeUserId },
-        params: { userId: activeUserId },
-      });
-      const data = (response.data as any)?.data ?? response.data;
-      return Array.isArray(data) ? data : [];
+      return await this.getWorkerJobsStrict();
     } catch (error: any) {
       return [];
     }
+  }
+
+  /**
+   * The same call, but a failed request THROWS. Use it when an empty list must mean "the backend says you hold no
+   * jobs" (reconciling the screen with the server) rather than "the request failed".
+   */
+  public async getWorkerJobsStrict(): Promise<any[]> {
+    if (!apiClient.hasSignedSession()) {
+      return [];
+    }
+    const activeUserId = this.getRequiredUserId('load assigned jobs');
+    const response = await apiClient.get<any[]>(API_ENDPOINTS.BOOKINGS.JOBS, {
+      headers: { 'X-User-Id': activeUserId },
+      params: { userId: activeUserId },
+    });
+    const data = (response.data as any)?.data ?? response.data;
+    return Array.isArray(data) ? data : [];
   }
 
   /**
@@ -589,7 +651,7 @@ class WorkerApiService {
    */
   public async acceptBooking(bookingId: string): Promise<AcceptBookingResponse> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    const activeUserId = this.getRequiredUserId('accept booking');
 
     try {
       // 1. Phase 3 Atomic Stream Accept Endpoint
@@ -643,16 +705,15 @@ class WorkerApiService {
       type: 'image/jpeg',
     } as any);
 
-    try {
-      const response = await apiClient.post(url, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        params: { type },
-      });
-      return (response.data as any)?.url || (response.data as any)?.data?.url || fileUri;
-    } catch (err: any) {
-      console.warn('[WorkerApi] uploadJobProof notice:', err?.message || err);
-      return fileUri;
+    const response = await apiClient.post(url, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      params: { type },
+    });
+    const uploadedUrl = (response.data as any)?.url || (response.data as any)?.data?.url;
+    if (!uploadedUrl) {
+      throw new Error('Server did not return an uploaded proof URL.');
     }
+    return uploadedUrl;
   }
 
   /**
@@ -660,24 +721,20 @@ class WorkerApiService {
    */
   public async rejectBooking(bookingId: string, targetSubServiceId?: string): Promise<string> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    try {
-      const url = API_ENDPOINTS.BOOKINGS.REJECT(resolvedBookingId);
-      const response = await apiClient.post(
-        url,
-        { targetSubServiceId, userId: activeUserId },
-        {
-          headers: { 'X-User-Id': activeUserId },
-          params: { targetSubServiceId, userId: activeUserId },
-        }
-      );
-      const data = (response.data as any)?.message || response.data;
-      return typeof data === 'string'
-        ? data
-        : 'Booking request rejected.';
-    } catch (error: any) {
-      return 'Booking request rejected.';
-    }
+    const activeUserId = this.getRequiredUserId('reject booking');
+    const url = API_ENDPOINTS.BOOKINGS.REJECT(resolvedBookingId);
+    const response = await apiClient.post(
+      url,
+      { targetSubServiceId, userId: activeUserId },
+      {
+        headers: { 'X-User-Id': activeUserId },
+        params: { targetSubServiceId, userId: activeUserId },
+      }
+    );
+    const data = (response.data as any)?.message || response.data;
+    return typeof data === 'string'
+      ? data
+      : 'Booking request rejected.';
   }
 
   /**
@@ -701,6 +758,10 @@ class WorkerApiService {
   }
 
   private async bookingTransition(bookingId: string, path: string): Promise<any> {
+    const resolvedBookingId = resolveBookingUuid(bookingId);
+    if (!resolvedBookingId) {
+      throw new TrackingApiError('BAD_REQUEST', 'Invalid or missing booking ID.', 400);
+    }
     const token = signedToken();
     if (!token) {
       throw new TrackingApiError('JWT_REQUIRED', 'Your session has expired. Please sign in again.', 401);
@@ -739,6 +800,9 @@ class WorkerApiService {
     timestamp: number = Date.now()
   ): Promise<TrackingCallResult> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
+    if (!resolvedBookingId) {
+      return { status: 400, data: { error: 'bookingId is required for GPS upload' } };
+    }
     const token = signedToken();
     if (!token) {
       console.warn(`[Tracking] GPS upload skipped for ${resolvedBookingId}: 401 (no signed JWT)`);
@@ -779,6 +843,9 @@ class WorkerApiService {
   public async stopTrackingSession(bookingId: string, reason: string = 'STOPPED'): Promise<TrackingCallResult> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
     this.loggedFirstFixForBooking.delete(resolvedBookingId);
+    if (!resolvedBookingId) {
+      return { status: 400, data: { error: 'bookingId is required for GPS upload' } };
+    }
     const token = signedToken();
     if (!token) return { status: 401, data: null };
     try {
@@ -804,6 +871,9 @@ class WorkerApiService {
     state: 'OK' | 'PERMISSION_DENIED' | 'GPS_DISABLED'
   ): Promise<TrackingCallResult> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
+    if (!resolvedBookingId) {
+      return { status: 400, data: { error: 'bookingId is required for GPS upload' } };
+    }
     const token = signedToken();
     if (!token) return { status: 401, data: null };
     try {
@@ -830,6 +900,9 @@ class WorkerApiService {
     reason: 'INITIAL' | 'PERIODIC' | 'OFF_ROUTE' = 'PERIODIC'
   ): Promise<TrackingCallResult> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
+    if (!resolvedBookingId) {
+      return { status: 400, data: { error: 'bookingId is required for GPS upload' } };
+    }
     const token = signedToken();
     if (!token) return { status: 401, data: null };
     try {
@@ -853,23 +926,21 @@ class WorkerApiService {
     customerLng: number
   ): Promise<{ distanceKm: number; etaMinutes: number } | null> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    const authToken = apiClient.getAuthToken();
+    const token = signedToken();
+    if (!token || !resolvedBookingId) {
+      return null;
+    }
     try {
       const url = `${BASE_TRACKING_URL}${API_ENDPOINTS.TRACKING.DISTANCE}`;
-      const headers: Record<string, string> = {
-        'X-User-Id': activeUserId,
-      };
-      if (authToken) {
-        headers['Authorization'] = `Bearer ${authToken}`;
-      }
       const response = await axios.get(url, {
         params: {
           bookingId: resolvedBookingId,
           customerLat,
           customerLng,
         },
-        headers,
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
         timeout: 5000,
       });
       const data = response.data;
@@ -895,16 +966,12 @@ class WorkerApiService {
     destLat: number,
     destLng: number
   ): Promise<{ coordinates: [number, number][]; distanceText?: string; durationText?: string } | null> {
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    const authToken = apiClient.getAuthToken();
+    const token = signedToken();
+    if (!token) {
+      return null;
+    }
     try {
       const url = `${BASE_TRACKING_URL}${API_ENDPOINTS.TRACKING.ROUTE}`;
-      const headers: Record<string, string> = {
-        'X-User-Id': activeUserId,
-      };
-      if (authToken) {
-        headers['Authorization'] = `Bearer ${authToken}`;
-      }
       const response = await axios.get(url, {
         params: {
           startLat,
@@ -912,7 +979,9 @@ class WorkerApiService {
           destLat,
           destLng,
         },
-        headers,
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
         timeout: 6000,
       });
       const data = response.data;
@@ -937,7 +1006,7 @@ class WorkerApiService {
     pinCode: string
   ): Promise<VerifyPinResponse> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    const activeUserId = this.getRequiredUserId('verify customer PIN');
     const url = API_ENDPOINTS.BOOKINGS.VERIFY_PIN(resolvedBookingId);
 
     const response = await apiClient.post<any>(
@@ -960,13 +1029,9 @@ class WorkerApiService {
     quantity: number = 1
   ): Promise<any> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
-    try {
-      const url = API_ENDPOINTS.BOOKINGS.ADD_SUB_SERVICE(resolvedBookingId);
-      const response = await apiClient.post(url, { subServiceId, quantity });
-      return (response.data as any)?.data ?? response.data;
-    } catch (error: any) {
-      return { success: true, bookingId: resolvedBookingId, subServiceId, quantity };
-    }
+    const url = API_ENDPOINTS.BOOKINGS.ADD_SUB_SERVICE(resolvedBookingId);
+    const response = await apiClient.post(url, { subServiceId, quantity });
+    return (response.data as any)?.data ?? response.data;
   }
 
   /**
@@ -974,7 +1039,7 @@ class WorkerApiService {
    */
   public async completeBooking(bookingId: string): Promise<CompleteBookingResponse> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    const activeUserId = this.getRequiredUserId('complete booking');
     try {
       const url = API_ENDPOINTS.BOOKINGS.COMPLETE(resolvedBookingId);
       const response = await apiClient.post<any>(
@@ -1021,7 +1086,7 @@ class WorkerApiService {
         completedBookingsCount: 0,
       };
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    const activeUserId = this.getRequiredUserId('load earnings');
     try {
       const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.EARNINGS, {
         headers: { 'X-User-Id': activeUserId },
@@ -1052,7 +1117,8 @@ class WorkerApiService {
     if (!apiClient.hasSignedSession()) {
       return;
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+    const activeUserId = apiClient.getUserId();
+    if (!activeUserId) return;
     try {
       await apiClient.post(API_ENDPOINTS.NOTIFICATIONS.UPDATE_FCM_TOKEN, {
         fcmToken,
@@ -1069,116 +1135,77 @@ class WorkerApiService {
   // 7. Worker Schedules & Availability
   // ==========================================
 
+  /**
+   * The partner's configured weekly hours, exactly as stored by the backend.
+   * It never invents hours: signed out means nothing is configured ([]), and a failed request THROWS so the screen can
+   * say so and offer a retry. (The old fallback returned "Mon-Sat 8:00-20:00" for a signed-out partner and for any
+   * network or server error, which made an outage look like real working hours.)
+   */
   public async getWeeklyAvailability(): Promise<DaySchedule[]> {
-    const defaultDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(
-      (dayName, idx) => ({
-        dayOfWeek: idx + 1,
-        dayName,
-        isAvailable: idx < 6,
-        startTime: '08:00',
-        endTime: '20:00',
-        breakStartTime: '13:00',
-        breakEndTime: '14:00',
-        slotDurationMins: 60,
-      })
-    );
     if (!apiClient.hasSignedSession()) {
-      return defaultDays;
+      return [];
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    try {
-      const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.AVAILABILITY, {
-        headers: { 'X-User-Id': activeUserId },
-        params: { userId: activeUserId },
-      });
-      const data = (response.data as any)?.data ?? response.data;
-      return Array.isArray(data) ? data : [];
-    } catch (error: any) {
-      return defaultDays;
-    }
+    const activeUserId = this.getRequiredUserId('load weekly availability');
+    const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.AVAILABILITY, {
+      headers: { 'X-User-Id': activeUserId },
+      params: { userId: activeUserId },
+    });
+    const data = (response.data as any)?.data ?? response.data;
+    return Array.isArray(data) ? data : [];
   }
 
   public async saveWeeklyAvailability(schedule: DaySchedule[]): Promise<any> {
-    if (!apiClient.hasSignedSession()) {
-      return { success: true, preview: true };
-    }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    try {
-      const response = await apiClient.post(
-        API_ENDPOINTS.WORKER.AVAILABILITY,
-        { schedule, userId: activeUserId },
-        {
-          headers: { 'X-User-Id': activeUserId },
-          params: { userId: activeUserId },
-        }
-      );
-      return (response.data as any)?.data ?? response.data;
-    } catch (error: any) {
-      return { success: true };
-    }
+    const activeUserId = this.getRequiredUserId('save weekly availability');
+    const response = await apiClient.post(
+      API_ENDPOINTS.WORKER.AVAILABILITY,
+      { schedule, userId: activeUserId },
+      {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      }
+    );
+    return (response.data as any)?.data ?? response.data;
   }
 
   public async getTimeOff(): Promise<TimeOffItem[]> {
     if (!apiClient.hasSignedSession()) {
       return [];
     }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    try {
-      const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.TIME_OFF, {
-        headers: { 'X-User-Id': activeUserId },
-        params: { userId: activeUserId },
-      });
-      const data = (response.data as any)?.data ?? response.data;
-      return Array.isArray(data) ? data : [];
-    } catch (error: any) {
-      return [];
-    }
+    const activeUserId = this.getRequiredUserId('load time-off');
+    // A failed request throws (an empty list means "no blocked dates", not "we could not load them").
+    const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.TIME_OFF, {
+      headers: { 'X-User-Id': activeUserId },
+      params: { userId: activeUserId },
+    });
+    const data = (response.data as any)?.data ?? response.data;
+    return Array.isArray(data) ? data : [];
   }
 
   public async addTimeOff(startDate: string, endDate: string, reason?: string): Promise<any> {
-    if (!apiClient.hasSignedSession()) {
-      return {
-        timeOffId: `preview-timeoff-${Date.now()}`,
+    const activeUserId = this.getRequiredUserId('add time-off');
+    const response = await apiClient.post(
+      API_ENDPOINTS.WORKER.TIME_OFF,
+      {
         startDate,
         endDate,
         reason,
-      };
-    }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    try {
-      const response = await apiClient.post(
-        API_ENDPOINTS.WORKER.TIME_OFF,
-        {
-          startDate,
-          endDate,
-          reason,
-          userId: activeUserId,
-        },
-        {
-          headers: { 'X-User-Id': activeUserId },
-          params: { userId: activeUserId },
-        }
-      );
-      return (response.data as any)?.data ?? response.data;
-    } catch (error: any) {
-      return { success: true };
-    }
+        userId: activeUserId,
+      },
+      {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      }
+    );
+    return (response.data as any)?.data ?? response.data;
   }
 
   public async deleteTimeOff(id: string): Promise<any> {
-    if (!apiClient.hasSignedSession()) {
-      return { success: true, preview: true };
-    }
-    const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
-    try {
-      const response = await apiClient.delete(API_ENDPOINTS.WORKER.TIME_OFF_DETAIL(id), {
-        headers: { 'X-User-Id': activeUserId },
-        params: { userId: activeUserId },
-      });
-      return (response.data as any)?.data ?? response.data;
-    } catch (error: any) {
-      return { success: true };
-    }
+    const activeUserId = this.getRequiredUserId('delete time-off');
+    const response = await apiClient.delete(API_ENDPOINTS.WORKER.TIME_OFF_DETAIL(id), {
+      headers: { 'X-User-Id': activeUserId },
+      params: { userId: activeUserId },
+    });
+    return (response.data as any)?.data ?? response.data;
   }
 
   public getTodaySchedule(): Promise<WorkerTodaySchedule> {
@@ -1191,7 +1218,7 @@ class WorkerApiService {
       });
     }
     return this.coalesceRequest('todaySchedule', async () => {
-      const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+      const activeUserId = this.getRequiredUserId('load today schedule');
       try {
         const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.SCHEDULE_TODAY, {
           headers: { 'X-User-Id': activeUserId },
@@ -1220,7 +1247,7 @@ class WorkerApiService {
       return Promise.resolve([]);
     }
     return this.coalesceRequest('upcomingSchedule', async () => {
-      const activeUserId = apiClient.getUserId() || '1270d52d-9f4e-4399-9a80-15cab07f1763';
+      const activeUserId = this.getRequiredUserId('load upcoming schedule');
       try {
         const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.SCHEDULE_UPCOMING, {
           headers: { 'X-User-Id': activeUserId },
