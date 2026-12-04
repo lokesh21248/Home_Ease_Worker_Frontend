@@ -48,6 +48,9 @@ interface AppContextType {
 
   // Services & Availability
   services: ServiceCategory[];
+  servicesLoading: boolean;
+  servicesError: string | null;
+  refreshServicesCatalog: () => Promise<void>;
   workingPincodes: string[];
   updateWorkingPincodes: (pincodes: string[]) => Promise<boolean>;
   toggleServiceSelection: (serviceId: string) => void;
@@ -255,6 +258,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Services & Documents
   const [services, setServices] = useState<ServiceCategory[]>([]);
+  const [servicesLoading, setServicesLoading] = useState<boolean>(true);
+  const [servicesError, setServicesError] = useState<string | null>(null);
   const [documents, setDocuments] = useState<DocumentItem[]>(INITIAL_DOCUMENTS);
   const [bankDetails, setBankDetails] = useState<BankDetails>(INITIAL_BANK_DETAILS);
 
@@ -430,45 +435,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    * Replaces mock service IDs with real PostgreSQL database UUIDs
    */
   const fetchServicesCatalog = async () => {
+    setServicesLoading(true);
+    setServicesError(null);
     try {
       const liveServices = await workerApiService.getServices();
-      if (Array.isArray(liveServices)) {
-        const mappedServices: ServiceCategory[] = liveServices
-          .filter((item: any) => item && (item.serviceId || item.id))
-          .map((item: any) => {
-            const serviceId = String(item.serviceId || item.id);
-            const subServices: SubService[] = Array.isArray(item.subServices)
-              ? item.subServices.map((sub: any) => ({
-                  id: String(sub.subServiceId || sub.id),
-                  serviceCategoryId: serviceId,
-                  name: sub.name,
-                  description: sub.unitLabel || sub.description,
-                  price: Number(sub.basePrice ?? sub.price ?? 0),
-                }))
-              : [];
-
-            return {
-              id: serviceId,
-              name: item.name,
-              slug: item.slug,
-              icon: 'construct',
-              imageUrl: item.imageUrl || item.bannerImageUrl || '',
-              description: item.shortDescription || item.subtitle || item.description || '',
-              shortDescription: item.shortDescription || item.subtitle || '',
-              basePrice: Number(item.basePrice ?? item.startingPrice ?? subServices[0]?.price ?? 0),
-              estimatedMinutes: Number(item.estimatedMinutes ?? 60),
-              pricingType: item.pricingType || 'FIXED',
-              bookingTypes: Array.isArray(item.bookingTypes) ? item.bookingTypes : ['INSTANT', 'SCHEDULED'],
-              defaultSubServiceId: item.defaultSubServiceId ? String(item.defaultSubServiceId) : subServices[0]?.id,
-              selected: worker.selectedServices.includes(serviceId),
-              subServices,
-            };
-          });
-
-        setServices(mappedServices);
+      if (!Array.isArray(liveServices)) {
+        setServicesError('Unexpected services response from server.');
+        return;
       }
-    } catch (err) {
-      console.info('[AppContext] fetchServicesCatalog notice:', err);
+      const mappedServices: ServiceCategory[] = liveServices
+        .filter((item: any) => item && (item.serviceId || item.id))
+        .map((item: any) => {
+          const serviceId = String(item.serviceId || item.id);
+          const subServices: SubService[] = Array.isArray(item.subServices)
+            ? item.subServices.map((sub: any) => ({
+                id: String(sub.subServiceId || sub.id),
+                serviceCategoryId: serviceId,
+                name: sub.name,
+                description: sub.unitLabel || sub.description,
+                price: Number(sub.basePrice ?? sub.price ?? 0),
+              }))
+            : [];
+
+          return {
+            id: serviceId,
+            name: item.name,
+            slug: item.slug,
+            icon: 'construct',
+            imageUrl: item.imageUrl || item.bannerImageUrl || '',
+            description: item.shortDescription || item.subtitle || item.description || '',
+            shortDescription: item.shortDescription || item.subtitle || '',
+            basePrice: Number(item.basePrice ?? item.startingPrice ?? subServices[0]?.price ?? 0),
+            estimatedMinutes: Number(item.estimatedMinutes ?? 60),
+            pricingType: item.pricingType || 'FIXED',
+            bookingTypes: Array.isArray(item.bookingTypes) ? item.bookingTypes : ['INSTANT', 'SCHEDULED'],
+            defaultSubServiceId: item.defaultSubServiceId ? String(item.defaultSubServiceId) : subServices[0]?.id,
+            selected: worker.selectedServices.includes(serviceId),
+            subServices,
+          };
+        });
+
+      setServices(mappedServices);
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to load services from server. Check your connection and try again.';
+      console.info('[AppContext] fetchServicesCatalog notice:', msg);
+      setServicesError(msg);
+    } finally {
+      setServicesLoading(false);
     }
   };
 
@@ -845,8 +861,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const allSelectedSubServiceIds: string[] = [];
     services.forEach((s) => {
-      if (updated.includes(s.id) && s.subServices) {
+      if (!updated.includes(s.id)) return;
+      if (s.subServices && s.subServices.length > 0) {
         s.subServices.forEach((sub) => allSelectedSubServiceIds.push(sub.id));
+      } else if (s.defaultSubServiceId) {
+        allSelectedSubServiceIds.push(s.defaultSubServiceId);
       }
     });
 
@@ -860,7 +879,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Skip during early Step 4 onboarding before a workers row exists; Step 4 Continue and Step 5 persist services/KYC.
     if (apiClient.hasSignedSession() && Boolean(worker.id)) {
       workerApiService
-        .updateWorkerServices(updated, allSelectedSubServiceIds, worker.workingPincodes)
+        .updateWorkerServices(
+          updated,
+          allSelectedSubServiceIds.length ? allSelectedSubServiceIds : undefined,
+          worker.workingPincodes
+        )
         .catch(() => {});
     }
   };
@@ -1726,6 +1749,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateWorkerProfile,
         logout,
         services,
+        servicesLoading,
+        servicesError,
+        refreshServicesCatalog: fetchServicesCatalog,
         workingPincodes,
         updateWorkingPincodes,
         toggleServiceSelection,

@@ -45,9 +45,9 @@ const FAQS: FAQItem[] = [
   },
   {
     id: 'f4',
-    question: 'How do I add or switch my registered service categories?',
+    question: 'How do I add or update my registered services?',
     answer:
-      'Navigate to Profile -> Service Categories & Skills to toggle any additional trades you are trained in (e.g. adding Electrical or AC Service to Home Cleaning).',
+      'Navigate to Profile -> My Services to toggle any additional services you are qualified to perform (e.g. adding Electrical or AC Service to Home Cleaning).',
   },
 ];
 

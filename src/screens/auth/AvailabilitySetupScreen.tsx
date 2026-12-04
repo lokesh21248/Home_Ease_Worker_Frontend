@@ -230,6 +230,7 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
           aadhaarDocUrl: worker.aadhaarDocUrl || '',
           bankAccountNo: bankDetails?.accountNumber || '',
           bankIfsc: bankDetails?.ifscCode || '',
+          serviceIds: worker.selectedServices || [],
           subServiceIds: worker.subServiceIds || [],
         };
         await submitKycRegistration(kycPayload);

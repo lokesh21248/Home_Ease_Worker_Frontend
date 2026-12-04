@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   TextInput,
   Image,
   ActivityIndicator,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -30,9 +31,24 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) => {
   const isOnboarding = route.params?.isOnboarding ?? false;
-  const { services, worker, toggleServiceSelection, updateWorkerProfile, fetchWorkerProfile } = useApp();
+  const {
+    services,
+    servicesLoading,
+    servicesError,
+    refreshServicesCatalog,
+    worker,
+    toggleServiceSelection,
+    updateWorkerProfile,
+    fetchWorkerProfile,
+  } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (services.length === 0 && !servicesLoading && !servicesError) {
+      refreshServicesCatalog().catch(() => {});
+    }
+  }, [services.length, servicesLoading, servicesError, refreshServicesCatalog]);
 
   const filteredServices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -144,6 +160,16 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={servicesLoading && services.length > 0}
+            onRefresh={() => {
+              refreshServicesCatalog().catch(() => {});
+            }}
+            colors={['#155EEF']}
+            tintColor="#155EEF"
+          />
+        }
       >
         <View style={styles.headerNotice}>
           <Ionicons name="checkmark-done-circle-outline" size={20} color="#155EEF" />
@@ -178,18 +204,57 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
           </View>
         </View>
 
-        {services.length === 0 ? (
+        {servicesLoading && services.length === 0 ? (
           <View style={styles.emptyState}>
-            <ActivityIndicator size="small" color="#155EEF" />
-            <Text style={styles.emptyText}>Loading active services catalog from server...</Text>
+            <ActivityIndicator size="large" color="#155EEF" />
+            <Text style={styles.stateTitle}>Loading services...</Text>
+            <Text style={styles.emptyText}>Fetching live services configured by admin.</Text>
+          </View>
+        ) : servicesError && services.length === 0 ? (
+          <View style={styles.emptyState}>
+            <View style={styles.errorBadge}>
+              <Ionicons name="cloud-offline-outline" size={28} color="#DC2626" />
+            </View>
+            <Text style={styles.stateTitle}>Unable to Load Services</Text>
+            <Text style={styles.emptyText}>{servicesError}</Text>
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => refreshServicesCatalog().catch(() => {})}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="refresh-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.retryButtonText}>Retry</Text>
+            </TouchableOpacity>
+          </View>
+        ) : services.length === 0 ? (
+          <View style={styles.emptyState}>
+            <Ionicons name="briefcase-outline" size={30} color="#155EEF" />
+            <Text style={styles.stateTitle}>No Services Available</Text>
+            <Text style={styles.emptyText}>No active bookable services were found on the server.</Text>
+            <TouchableOpacity
+              style={styles.retryButton}
+              onPress={() => refreshServicesCatalog().catch(() => {})}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="refresh-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.retryButtonText}>Refresh</Text>
+            </TouchableOpacity>
           </View>
         ) : filteredServices.length === 0 ? (
           <View style={styles.emptyState}>
             <Ionicons name="search-outline" size={28} color={colors.textMuted} />
+            <Text style={styles.stateTitle}>No Matching Services</Text>
             <Text style={styles.emptyText}>No services found matching "{searchQuery}".</Text>
+            <TouchableOpacity
+              style={styles.clearSearchButton}
+              onPress={() => setSearchQuery('')}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.clearSearchButtonText}>Clear Search</Text>
+            </TouchableOpacity>
           </View>
         ) : (
-          <View style={styles.grid}>
+          <View style={styles.list}>
             {filteredServices.map((service) => {
               const isSelected = worker.selectedServices.includes(service.id);
 
@@ -197,51 +262,52 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
                 <TouchableOpacity
                   key={service.id}
                   onPress={() => handleToggleCard(service.id)}
-                  activeOpacity={0.8}
-                  style={[styles.serviceCard, isSelected && styles.serviceCardSelected]}
+                  activeOpacity={0.82}
+                  style={[styles.serviceRow, isSelected && styles.serviceRowSelected]}
                 >
-                  <View style={styles.topCardRow}>
-                    {service.imageUrl ? (
-                      <Image source={{ uri: service.imageUrl }} style={styles.serviceThumb} />
-                    ) : (
-                      <View style={[styles.iconCircle, isSelected && styles.iconCircleSelected]}>
-                        <Ionicons
-                          name={(service.icon as any) || 'construct-outline'}
-                          size={20}
-                          color={isSelected ? '#FFFFFF' : '#155EEF'}
-                        />
-                      </View>
-                    )}
+                  {service.imageUrl ? (
+                    <Image source={{ uri: service.imageUrl }} style={styles.serviceThumb} />
+                  ) : (
+                    <View style={[styles.iconCircle, isSelected && styles.iconCircleSelected]}>
+                      <Ionicons
+                        name={(service.icon as any) || 'construct-outline'}
+                        size={24}
+                        color={isSelected ? '#FFFFFF' : '#155EEF'}
+                      />
+                    </View>
+                  )}
 
-                    <View
-                      style={[
-                        styles.checkboxCircle,
-                        isSelected && styles.checkboxCircleSelected,
-                      ]}
+                  <View style={styles.rowBody}>
+                    <Text
+                      style={[styles.serviceName, isSelected && styles.serviceNameSelected]}
+                      numberOfLines={2}
                     >
-                      {isSelected ? (
-                        <Ionicons name="checkmark" size={13} color="#FFFFFF" />
-                      ) : null}
+                      {service.name}
+                    </Text>
+                    {service.description ? (
+                      <Text style={styles.serviceDesc} numberOfLines={1}>
+                        {service.description}
+                      </Text>
+                    ) : null}
+                    <View style={styles.priceRow}>
+                      <Text style={styles.priceText}>
+                        {service.pricingType === 'STARTING_FROM' ? 'From ' : ''}₹{service.basePrice}
+                      </Text>
+                      <Text style={styles.durationText}>
+                        {' • '}~{service.estimatedMinutes || 60} mins
+                      </Text>
                     </View>
                   </View>
 
-                  <Text
-                    style={[styles.serviceName, isSelected && styles.serviceNameSelected]}
-                    numberOfLines={2}
+                  <View
+                    style={[
+                      styles.checkboxBox,
+                      isSelected && styles.checkboxBoxSelected,
+                    ]}
                   >
-                    {service.name}
-                  </Text>
-                  <Text style={styles.serviceDesc} numberOfLines={2}>
-                    {service.description}
-                  </Text>
-
-                  <View style={styles.priceRow}>
-                    <Text style={styles.priceText}>
-                      {service.pricingType === 'STARTING_FROM' ? 'From ' : ''}₹{service.basePrice}
-                    </Text>
-                    <Text style={styles.durationText}>
-                      {' • '}~{service.estimatedMinutes || 60}m
-                    </Text>
+                    {isSelected ? (
+                      <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                    ) : null}
                   </View>
                 </TouchableOpacity>
               );
@@ -346,51 +412,94 @@ const styles = StyleSheet.create({
     color: '#155EEF',
   },
   emptyState: {
-    paddingVertical: 48,
+    paddingVertical: 40,
+    paddingHorizontal: spacing.lg,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  errorBadge: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stateTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+    textAlign: 'center',
   },
   emptyText: {
     ...typography.caption,
+    fontSize: 14,
     color: colors.textSecondary,
     textAlign: 'center',
+    lineHeight: 20,
   },
-  grid: {
+  retryButton: {
+    marginTop: 6,
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: spacing.sm,
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#155EEF',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: borderRadius.md,
   },
-  serviceCard: {
-    width: '48.5%',
+  retryButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  clearSearchButton: {
+    marginTop: 4,
+    backgroundColor: '#EFF4FF',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: borderRadius.md,
+  },
+  clearSearchButtonText: {
+    color: '#155EEF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  list: {
+    gap: spacing.sm,
+  },
+  serviceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 78,
     backgroundColor: '#FFFFFF',
     borderRadius: borderRadius.lg,
-    padding: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
     borderWidth: 1.5,
     borderColor: '#E2E8F0',
+    gap: spacing.md,
     ...shadows.sm,
   },
-  serviceCardSelected: {
+  serviceRowSelected: {
     borderColor: '#155EEF',
     backgroundColor: '#EFF4FF',
   },
-  topCardRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
   serviceThumb: {
-    width: 42,
-    height: 42,
-    borderRadius: 10,
+    width: 50,
+    height: 50,
+    borderRadius: 12,
     backgroundColor: '#F1F5F9',
   },
   iconCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 50,
+    height: 50,
+    borderRadius: 14,
     backgroundColor: '#EFF4FF',
     alignItems: 'center',
     justifyContent: 'center',
@@ -398,48 +507,49 @@ const styles = StyleSheet.create({
   iconCircleSelected: {
     backgroundColor: '#155EEF',
   },
-  checkboxCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 1.5,
+  rowBody: {
+    flex: 1,
+  },
+  checkboxBox: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    borderWidth: 2,
     borderColor: '#CBD5E1',
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxCircleSelected: {
+  checkboxBoxSelected: {
     borderColor: '#155EEF',
     backgroundColor: '#155EEF',
   },
   serviceName: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '700',
     color: '#0F172A',
-    marginBottom: 4,
-    minHeight: 36,
+    marginBottom: 2,
   },
   serviceNameSelected: {
     color: '#155EEF',
   },
   serviceDesc: {
-    fontSize: 11,
+    fontSize: 13,
     color: '#475569',
-    lineHeight: 15,
-    minHeight: 30,
+    lineHeight: 18,
+    marginBottom: 4,
   },
   priceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: spacing.xs,
   },
   priceText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: '#155EEF',
   },
   durationText: {
-    fontSize: 11,
+    fontSize: 13,
     color: '#64748B',
     fontWeight: '500',
   },

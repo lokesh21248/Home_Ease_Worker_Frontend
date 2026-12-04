@@ -632,7 +632,30 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
             <Text style={styles.upsellSubLabel}>Select Service Add-On:</Text>
             <ScrollView style={{ maxHeight: 220 }} showsVerticalScrollIndicator={false}>
               {services
-                .flatMap((cat) => cat.subServices || [])
+                .flatMap((svc) => {
+                  const nested = svc.subServices || [];
+                  if (nested.length > 0) {
+                    return nested.map((sub) => ({
+                      id: sub.id,
+                      serviceId: svc.id,
+                      subServiceId: sub.id,
+                      name: sub.name,
+                      description: sub.description,
+                      price: sub.price,
+                    }));
+                  }
+                  const fallbackId = svc.defaultSubServiceId || svc.id;
+                  return [
+                    {
+                      id: fallbackId,
+                      serviceId: svc.id,
+                      subServiceId: fallbackId,
+                      name: svc.name,
+                      description: svc.description,
+                      price: svc.basePrice ?? 0,
+                    },
+                  ];
+                })
                 .map((sub) => {
                   const isSelected = selectedSubServiceId === sub.id;
                   return (

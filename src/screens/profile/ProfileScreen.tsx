@@ -116,7 +116,7 @@ export const ProfileScreen: React.FC = () => {
       {/* Top Header */}
       <CustomHeader
         title="Partner Profile"
-        subtitle="Account & Trade Management"
+        subtitle="My Account & Services"
       />
 
       <ScrollView
@@ -131,14 +131,16 @@ export const ProfileScreen: React.FC = () => {
               activeOpacity={0.8}
               onPress={() => navigation.navigate('DocumentUpload', { isOnboarding: false })}
             >
-              <Image
-                source={{
-                  uri:
-                    worker.photoUri ||
-                    'https://images.unsplash.com/photo-1540569014015-19a7be504e3a?w=400',
-                }}
-                style={styles.avatar}
-              />
+              {worker.photoUri ? (
+                <Image
+                  source={{ uri: worker.photoUri }}
+                  style={styles.avatar}
+                />
+              ) : (
+                <View style={[styles.avatar, { backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' }]}>
+                  <Ionicons name="person" size={28} color="#155EEF" />
+                </View>
+              )}
               <View style={styles.verifiedCheckBadge}>
                 <Ionicons name="checkmark" size={12} color="#FFFFFF" />
               </View>
@@ -147,10 +149,17 @@ export const ProfileScreen: React.FC = () => {
             <View style={styles.profileMeta}>
               <View style={styles.nameRow}>
                 <Text style={styles.workerName}>{worker.name || 'Service Partner'}</Text>
-                <View style={styles.verifiedTag}>
-                  <Ionicons name="checkmark-circle" size={11} color="#FFFFFF" />
-                  <Text style={styles.verifiedTagText}>VERIFIED</Text>
-                </View>
+                {worker.isVerified === true ? (
+                  <View style={styles.verifiedTag}>
+                    <Ionicons name="checkmark-circle" size={11} color="#FFFFFF" />
+                    <Text style={styles.verifiedTagText}>VERIFIED</Text>
+                  </View>
+                ) : (
+                  <View style={[styles.verifiedTag, { backgroundColor: '#D97706' }]}>
+                    <Ionicons name="time-outline" size={11} color="#FFFFFF" />
+                    <Text style={styles.verifiedTagText}>PENDING KYC</Text>
+                  </View>
+                )}
               </View>
               <Text style={styles.workerPhone}>
                 {worker.countryCode} {worker.phone}
