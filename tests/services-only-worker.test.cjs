@@ -51,3 +51,33 @@ test('SupportScreen and AvailabilitySetupScreen align with Services-Only archite
   const availSrc = readRel('src/screens/auth/AvailabilitySetupScreen.tsx');
   assert.equal(availSrc.includes('serviceIds: worker.selectedServices'), true);
 });
+
+test('Worker app supports service approval requests, task/payout display, and STOMP catalog sync', () => {
+  const endpoints = readRel('src/api/endpoints.ts');
+  assert.equal(endpoints.includes('SERVICES_REQUEST_APPROVAL'), true);
+
+  const apiSvc = readRel('src/api/workerApiService.ts');
+  assert.equal(apiSvc.includes('requestServiceApproval'), true);
+
+  const mapper = readRel('src/utils/bookingMapper.ts');
+  assert.equal(mapper.includes('workerPayoutSnapshot'), true);
+  assert.equal(mapper.includes('includedTasks'), true);
+  assert.equal(mapper.includes('requireCompletionPhoto'), true);
+
+  const sel = readRel('src/screens/auth/ServiceSelectionScreen.tsx');
+  assert.equal(sel.includes('Request Admin Approval for Selected'), true);
+  assert.equal(sel.includes('approvalStatus'), true);
+
+  const card = readRel('src/components/BookingRequestCard.tsx');
+  assert.equal(card.includes('Payout ₹'), true);
+  assert.equal(card.includes('job.includedTasks'), true);
+
+  const activeJob = readRel('src/screens/jobs/ActiveJobScreen.tsx');
+  assert.equal(activeJob.includes('Required duration'), true);
+  assert.equal(activeJob.includes('Your partner payout'), true);
+  assert.equal(activeJob.includes('Included Tasks:'), true);
+
+  const ws = readRel('src/services/webSocketService.ts');
+  assert.equal(ws.includes('/topic/services/updates'), true);
+  assert.equal(ws.includes('onServiceCatalogUpdate'), true);
+});

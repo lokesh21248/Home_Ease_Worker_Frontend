@@ -406,9 +406,37 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
                 <Text style={styles.detailValue}>{currentJob.serviceName}</Text>
               </View>
               <View style={styles.detailLine}>
+                <Text style={styles.detailLabel}>Required duration</Text>
+                <Text style={styles.detailValue}>{currentJob.estimatedDuration || '60 mins'}</Text>
+              </View>
+              <View style={styles.detailLine}>
+                <Text style={styles.detailLabel}>Your partner payout</Text>
+                <Text style={[styles.detailValue, { color: colors.success }]}>₹{currentJob.netPayout ?? totalBillAmount}</Text>
+              </View>
+              <View style={styles.detailLine}>
                 <Text style={styles.detailLabel}>Total shown on booking</Text>
                 <Text style={styles.detailValue}>₹{totalBillAmount}</Text>
               </View>
+              {currentJob.equipmentRequirements ? (
+                <View style={styles.detailLine}>
+                  <Text style={styles.detailLabel}>Equipment</Text>
+                  <Text style={styles.detailValue}>{currentJob.equipmentRequirements}</Text>
+                </View>
+              ) : null}
+              {currentJob.requireCompletionPhoto ? (
+                <View style={styles.detailLine}>
+                  <Text style={styles.detailLabel}>Completion photo</Text>
+                  <Text style={styles.detailValue}>Required before closing job</Text>
+                </View>
+              ) : null}
+              {Array.isArray(currentJob.includedTasks) && currentJob.includedTasks.length > 0 ? (
+                <View style={{ marginTop: 8 }}>
+                  <Text style={styles.detailLabel}>Included Tasks:</Text>
+                  {currentJob.includedTasks.map((t, i) => (
+                    <Text key={i} style={styles.checklistExplanation}>• {t}</Text>
+                  ))}
+                </View>
+              ) : null}
               <View style={styles.detailLine}>
                 <Text style={styles.detailLabel}>Payment method</Text>
                 <Text style={styles.detailValue}>{currentJob.paymentMode || 'Not provided'}</Text>

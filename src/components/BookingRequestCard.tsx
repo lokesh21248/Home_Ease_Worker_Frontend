@@ -48,7 +48,7 @@ export const BookingRequestCard: React.FC<BookingRequestCardProps> = ({
           </Text>
         </View>
 
-        <Text style={styles.payoutText}>₹{payoutAmount}</Text>
+        <Text style={styles.payoutText}>Payout ₹{payoutAmount}</Text>
       </View>
 
       {/* Title & Customer */}
@@ -72,7 +72,9 @@ export const BookingRequestCard: React.FC<BookingRequestCardProps> = ({
 
           <View style={styles.metaPill}>
             <Clock size={12} color={colors.textSecondary} />
-            <Text style={styles.metaDetailText}>{job.scheduledTime || 'Immediate'}</Text>
+            <Text style={styles.metaDetailText}>
+              {job.scheduledTime || 'Immediate'} · {job.estimatedDuration || '60 mins'}
+            </Text>
           </View>
 
           <View style={styles.metaPill}>
@@ -80,6 +82,17 @@ export const BookingRequestCard: React.FC<BookingRequestCardProps> = ({
             <Text style={styles.metaDetailText}>{job.paymentMode || 'Online'}</Text>
           </View>
         </View>
+
+        {Array.isArray(job.includedTasks) && job.includedTasks.length > 0 && (
+          <Text style={[styles.customerName, { marginTop: 8, color: colors.textPrimary }]} numberOfLines={2}>
+            Tasks: {job.includedTasks.slice(0, 3).join(' · ')}
+          </Text>
+        )}
+        {job.equipmentRequirements ? (
+          <Text style={[styles.customerName, { marginTop: 4 }]} numberOfLines={1}>
+            Equipment: {job.equipmentRequirements}
+          </Text>
+        ) : null}
       </View>
 
       {/* Action Buttons */}

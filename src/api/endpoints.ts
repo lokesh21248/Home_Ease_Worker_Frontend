@@ -31,6 +31,7 @@ export const API_ENDPOINTS = {
     UPDATE_PROFILE: '/workers/profile/update',
     SERVICES: '/services',
     SERVICES_UPDATE: '/workers/services',
+    SERVICES_REQUEST_APPROVAL: '/workers/services/request-approval',
     SUB_SERVICES: (serviceId: string) => `/services/${serviceId}/sub-services`,
     BANK_DETAILS: '/workers/bank-details',
     AVAILABILITY: '/workers/availability',

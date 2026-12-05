@@ -43,6 +43,7 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
   } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [requestingApproval, setRequestingApproval] = useState(false);
 
   useEffect(() => {
     if (services.length === 0 && !servicesLoading && !servicesError) {
@@ -60,8 +61,46 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
     );
   }, [services, searchQuery]);
 
-  const handleToggleCard = (serviceId: string) => {
+  const handleToggleCard = (serviceId: string, approvalStatus?: string) => {
+    if (approvalStatus === 'REJECTED') {
+      Alert.alert(
+        'Service Rejected',
+        'Admin marked this service as rejected for your profile. Please contact operations support.'
+      );
+      return;
+    }
     toggleServiceSelection(serviceId);
+  };
+
+  const handleRequestApproval = async () => {
+    if (requestingApproval) return;
+    const validSelectedIds = worker.selectedServices.filter(
+      (id) => UUID_REGEX.test(id) && services.some((s) => s.id === id)
+    );
+    if (validSelectedIds.length === 0) {
+      Alert.alert('Selection Required', 'Select at least one service to request admin approval.');
+      return;
+    }
+    const hasSession = apiClient.hasSignedSession() && Boolean(apiClient.getUserId());
+    if (
+      !requireOtpSessionOrRedirect(
+        hasSession,
+        navigation,
+        'Please sign in with your mobile number and OTP to request service approval.'
+      )
+    ) {
+      return;
+    }
+    setRequestingApproval(true);
+    try {
+      await workerApiService.requestServiceApproval(validSelectedIds, 'Submitted from Worker App');
+      await refreshServicesCatalog();
+      Alert.alert('Approval Requested', 'Your selected services have been submitted for admin approval.');
+    } catch (err: any) {
+      Alert.alert('Request Failed', err?.message || 'Unable to submit approval request.');
+    } finally {
+      setRequestingApproval(false);
+    }
   };
 
   const handleContinue = async () => {
@@ -257,11 +296,13 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
           <View style={styles.list}>
             {filteredServices.map((service) => {
               const isSelected = worker.selectedServices.includes(service.id);
+              const approvalStatus = service.approvalStatus || worker.serviceEligibilityMap?.[service.id];
+              const isRejected = approvalStatus === 'REJECTED';
 
               return (
                 <TouchableOpacity
                   key={service.id}
-                  onPress={() => handleToggleCard(service.id)}
+                  onPress={() => handleToggleCard(service.id, approvalStatus)}
                   activeOpacity={0.82}
                   style={[styles.serviceRow, isSelected && styles.serviceRowSelected]}
                 >
@@ -278,12 +319,44 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
                   )}
 
                   <View style={styles.rowBody}>
-                    <Text
-                      style={[styles.serviceName, isSelected && styles.serviceNameSelected]}
-                      numberOfLines={2}
-                    >
-                      {service.name}
-                    </Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <Text
+                        style={[styles.serviceName, isSelected && styles.serviceNameSelected]}
+                        numberOfLines={2}
+                      >
+                        {service.name}
+                      </Text>
+                      {approvalStatus && (
+                        <View
+                          style={{
+                            paddingHorizontal: 6,
+                            paddingVertical: 2,
+                            borderRadius: 4,
+                            backgroundColor:
+                              approvalStatus === 'APPROVED'
+                                ? '#ECFDF5'
+                                : approvalStatus === 'PENDING'
+                                  ? '#FFFBEB'
+                                  : '#FEF2F2',
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontWeight: '700',
+                              color:
+                                approvalStatus === 'APPROVED'
+                                  ? '#047857'
+                                  : approvalStatus === 'PENDING'
+                                    ? '#B45309'
+                                    : '#B91C1C',
+                            }}
+                          >
+                            {approvalStatus}
+                          </Text>
+                        </View>
+                      )}
+                    </View>
                     {service.description ? (
                       <Text style={styles.serviceDesc} numberOfLines={1}>
                         {service.description}
@@ -291,10 +364,12 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
                     ) : null}
                     <View style={styles.priceRow}>
                       <Text style={styles.priceText}>
-                        {service.pricingType === 'STARTING_FROM' ? 'From ' : ''}₹{service.basePrice}
+                        {service.workerPayout != null
+                          ? `Payout ₹${service.workerPayout}`
+                          : `${service.pricingType === 'STARTING_FROM' ? 'From ' : ''}₹${service.basePrice}`}
                       </Text>
                       <Text style={styles.durationText}>
-                        {' • '}~{service.estimatedMinutes || 60} mins
+                        {' • '}~{service.minDurationMinutes || service.estimatedMinutes || 60} mins
                       </Text>
                     </View>
                   </View>
@@ -303,6 +378,7 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
                     style={[
                       styles.checkboxBox,
                       isSelected && styles.checkboxBoxSelected,
+                      isRejected && { borderColor: '#EF4444', backgroundColor: '#FEE2E2' },
                     ]}
                   >
                     {isSelected ? (
@@ -316,7 +392,25 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
         )}
       </ScrollView>
 
-      <View style={styles.footer}>
+      <View style={[styles.footer, { gap: 8 }]}>
+        {!isOnboarding && (
+          <TouchableOpacity
+            onPress={handleRequestApproval}
+            disabled={requestingApproval || isSaving}
+            style={{
+              paddingVertical: 11,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: '#155EEF',
+              alignItems: 'center',
+              backgroundColor: '#EFF4FF',
+            }}
+          >
+            <Text style={{ fontSize: 13, fontWeight: '700', color: '#155EEF' }}>
+              {requestingApproval ? 'Submitting Request...' : 'Request Admin Approval for Selected'}
+            </Text>
+          </TouchableOpacity>
+        )}
         <PrimaryButton
           title={
             isSaving

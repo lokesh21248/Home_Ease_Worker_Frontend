@@ -34,6 +34,8 @@ export interface SubService {
 
 export interface ServiceCategory {
   id: string;
+  serviceCode?: string;
+  status?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
   name: string;
   slug?: string;
   icon: string;
@@ -41,9 +43,20 @@ export interface ServiceCategory {
   description: string;
   shortDescription?: string;
   basePrice: number;
+  workerPayout?: number;
   estimatedMinutes?: number;
+  minDurationMinutes?: number;
+  maxDurationMinutes?: number;
   pricingType?: 'FIXED' | 'STARTING_FROM' | 'HOURLY' | 'PER_UNIT';
+  pricingVersion?: number;
   bookingTypes?: string[];
+  approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  includedTasks?: string[];
+  excludedTasks?: string[];
+  equipmentRequirements?: string;
+  requireCompletionPhoto?: boolean;
+  requireStartPin?: boolean;
+  genderPreference?: 'ANY' | 'MALE' | 'FEMALE';
   defaultSubServiceId?: string;
   selected?: boolean;
   subServices?: SubService[];
@@ -83,6 +96,7 @@ export interface WorkerProfile {
   isKycVerified: boolean;
   isVerified?: boolean; // alias for backend isVerified
   selectedServices: string[]; // service category IDs
+  serviceEligibilityMap?: Record<string, 'PENDING' | 'APPROVED' | 'REJECTED'>;
   workingPincodes?: string[]; // Preferred 6-digit service pincodes for dispatch matching
   availability: WorkerAvailability;
 }
@@ -137,6 +151,13 @@ export interface Job {
   paymentMode: 'Online Pre-paid' | 'Cash on Delivery' | 'UPI at Destination';
   paymentStatus?: 'PENDING' | 'COMPLETED';
   estimatedDuration: string;
+  durationMinutes?: number;
+  pricingVersion?: number;
+  includedTasks?: string[];
+  excludedTasks?: string[];
+  equipmentRequirements?: string;
+  requireCompletionPhoto?: boolean;
+  requireStartPin?: boolean;
   startedAt?: string;
   completedAt?: string;
   timeline: {

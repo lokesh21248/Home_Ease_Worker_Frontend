@@ -20,8 +20,23 @@ export function normalizePaymentMode(raw: unknown): Job['paymentMode'] {
 export const mapBackendBookingToJob = (item: any): Job => {
   const bookingId = item.bookingId || item.id || '';
   const totalAmount = Number(item.totalAmount ?? item.price ?? 0);
-  const commission = Math.round(totalAmount * 0.15 * 100) / 100;
-  const netPayout = Math.max(0, Math.round((totalAmount - commission) * 100) / 100);
+  const explicitPayout = item.workerPayout ?? item.workerPayoutSnapshot ?? item.netPayout;
+  const hasExplicitPayout = explicitPayout !== undefined && explicitPayout !== null && Number.isFinite(Number(explicitPayout));
+  const netPayout = hasExplicitPayout
+    ? Math.max(0, Math.round(Number(explicitPayout) * 100) / 100)
+    : Math.max(0, Math.round(totalAmount * 0.85 * 100) / 100);
+  const explicitCommission = item.platformCommission ?? item.platformCommissionSnapshot ?? item.commission;
+  const commission = explicitCommission !== undefined && explicitCommission !== null && Number.isFinite(Number(explicitCommission))
+    ? Math.round(Number(explicitCommission) * 100) / 100
+    : Math.max(0, Math.round((totalAmount - netPayout) * 100) / 100);
+  const durationMins = Number(item.durationMinutes ?? item.estimatedMinutes ?? 0);
+  const formattedDuration =
+    item.estimatedDuration ||
+    (durationMins > 0
+      ? durationMins >= 60 && durationMins % 60 === 0
+        ? `${durationMins / 60} hr${durationMins > 60 ? 's' : ''}`
+        : `${durationMins} mins`
+      : '1 hr');
 
   let scheduledDate = 'Today';
   let scheduledTime = 'Immediate';
@@ -130,7 +145,14 @@ export const mapBackendBookingToJob = (item: any): Job => {
     // fallback 'Online Payment' told partners to expect an online payment for cash-on-delivery bookings).
     paymentMode: normalizePaymentMode(item.paymentMethod || item.paymentMode),
     paymentStatus: item.paymentStatus || 'PENDING',
-    estimatedDuration: item.estimatedDuration || '1 hr',
+    estimatedDuration: formattedDuration,
+    durationMinutes: durationMins > 0 ? durationMins : undefined,
+    pricingVersion: item.pricingVersion != null ? Number(item.pricingVersion) : undefined,
+    includedTasks: Array.isArray(item.includedTasks) ? item.includedTasks : undefined,
+    excludedTasks: Array.isArray(item.excludedTasks) ? item.excludedTasks : undefined,
+    equipmentRequirements: item.equipmentRequirements || undefined,
+    requireCompletionPhoto: typeof item.requireCompletionPhoto === 'boolean' ? item.requireCompletionPhoto : undefined,
+    requireStartPin: typeof item.requireStartPin === 'boolean' ? item.requireStartPin : undefined,
     timeline: item.timeline || {},
   };
 };

@@ -33,6 +33,7 @@ const getCandidateWebSocketUrls = (): string[] => {
 };
 
 type JobRequestListener = (payload: any) => void;
+type CatalogUpdateListener = (payload: any) => void;
 
 class WebSocketService {
   private socket: WebSocket | null = null;
@@ -43,6 +44,7 @@ class WebSocketService {
   private maxReconnectAttempts: number = 15;
   private endpointIndex: number = 0;
   private listeners: Set<JobRequestListener> = new Set();
+  private catalogListeners: Set<CatalogUpdateListener> = new Set();
   private currentUserId: string | null = null;
   private currentWorkerId: string | null = null;
   private subscribedDestinations: Set<string> = new Set();
@@ -141,6 +143,13 @@ class WebSocketService {
     };
   }
 
+  onServiceCatalogUpdate(listener: CatalogUpdateListener): () => void {
+    this.catalogListeners.add(listener);
+    return () => {
+      this.catalogListeners.delete(listener);
+    };
+  }
+
   isConnected(): boolean {
     return this.isConnectedState && this.socket?.readyState === WebSocket.OPEN;
   }
@@ -187,10 +196,17 @@ class WebSocketService {
       } else if (frame.command === 'MESSAGE') {
         try {
           const bodyJson = JSON.parse(frame.body);
+          const dest = String(frame.headers['destination'] || '');
+          if (dest.includes('/topic/services') || dest.includes('/topic/catalog')) {
+            this.catalogListeners.forEach((cb) => {
+              try { cb(bodyJson); } catch {}
+            });
+            continue;
+          }
           if (this.shouldSkipDuplicateMessage(bodyJson)) {
             continue;
           }
-          console.log('[WebSocketService] Incoming message on destination:', frame.headers['destination'], bodyJson);
+          console.log('[WebSocketService] Incoming message on destination:', dest, bodyJson);
           this.notifyListeners(bodyJson);
         } catch {
           console.warn('[WebSocketService] Non-JSON message payload:', frame.body);
@@ -234,6 +250,9 @@ class WebSocketService {
         console.log('[WebSocketService] Subscribed to:', workerDest, workerStreamDest);
       }
     }
+
+    this.subscribeIfNeeded('sub-services-upd', '/topic/services/updates');
+    this.subscribeIfNeeded('sub-catalog-upd', '/topic/catalog/updates');
   }
 
   private notifyListeners(payload: any): void {

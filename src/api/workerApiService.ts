@@ -487,6 +487,7 @@ class WorkerApiService {
     serviceNames: string[];
     subServiceIds: string[];
     subServiceNames: string[];
+    services: any[];
   } | null> {
     if (!apiClient.hasSignedSession()) return null;
     const activeUserId = this.getRequiredUserId('load worker services');
@@ -502,10 +503,30 @@ class WorkerApiService {
         serviceNames: Array.isArray(data?.serviceNames) ? data.serviceNames : [],
         subServiceIds: Array.isArray(data?.subServiceIds) ? data.subServiceIds.map(String) : [],
         subServiceNames: Array.isArray(data?.subServiceNames) ? data.subServiceNames : [],
+        services: Array.isArray(data?.services) ? data.services : [],
       };
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Request admin approval for one or more supported services: POST /workers/services/request-approval
+   */
+  public async requestServiceApproval(serviceIds: string[], notes?: string): Promise<any> {
+    if (!apiClient.hasSignedSession()) {
+      throw new TrackingApiError('AUTH_REQUIRED', 'Sign in with OTP to request service approval.', 401);
+    }
+    const activeUserId = this.getRequiredUserId('request service approval');
+    const response = await apiClient.post<any>(
+      API_ENDPOINTS.WORKER.SERVICES_REQUEST_APPROVAL,
+      { serviceIds, notes },
+      {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      }
+    );
+    return (response.data as any)?.data ?? response.data;
   }
 
   /**

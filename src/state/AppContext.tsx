@@ -438,11 +438,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setServicesLoading(true);
     setServicesError(null);
     try {
-      const liveServices = await workerApiService.getServices();
+      const [liveServices, workerSvcResp] = await Promise.all([
+        workerApiService.getServices(),
+        apiClient.hasSignedSession()
+          ? workerApiService.getWorkerServices().catch(() => null)
+          : Promise.resolve(null),
+      ]);
       if (!Array.isArray(liveServices)) {
         setServicesError('Unexpected services response from server.');
         return;
       }
+
+      const eligMap: Record<string, 'PENDING' | 'APPROVED' | 'REJECTED'> = {};
+      if (workerSvcResp && Array.isArray((workerSvcResp as any).services)) {
+        for (const ws of (workerSvcResp as any).services) {
+          if (ws?.serviceId && ws?.approvalStatus) {
+            eligMap[String(ws.serviceId)] = ws.approvalStatus;
+          }
+        }
+      }
+      if (workerSvcResp) {
+        setWorker((prev) => ({
+          ...prev,
+          ...(workerSvcResp.serviceIds.length > 0 ? { selectedServices: workerSvcResp.serviceIds } : {}),
+          serviceEligibilityMap: eligMap,
+        }));
+      }
+
       const mappedServices: ServiceCategory[] = liveServices
         .filter((item: any) => item && (item.serviceId || item.id))
         .map((item: any) => {
@@ -459,6 +481,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
           return {
             id: serviceId,
+            serviceCode: item.serviceCode,
+            status: item.status,
             name: item.name,
             slug: item.slug,
             icon: 'construct',
@@ -466,11 +490,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             description: item.shortDescription || item.subtitle || item.description || '',
             shortDescription: item.shortDescription || item.subtitle || '',
             basePrice: Number(item.basePrice ?? item.startingPrice ?? subServices[0]?.price ?? 0),
-            estimatedMinutes: Number(item.estimatedMinutes ?? 60),
+            workerPayout: item.workerPayout != null ? Number(item.workerPayout) : undefined,
+            estimatedMinutes: Number(item.minDurationMinutes ?? item.estimatedMinutes ?? 60),
+            minDurationMinutes: item.minDurationMinutes != null ? Number(item.minDurationMinutes) : undefined,
+            maxDurationMinutes: item.maxDurationMinutes != null ? Number(item.maxDurationMinutes) : undefined,
             pricingType: item.pricingType || 'FIXED',
+            pricingVersion: item.pricingVersion != null ? Number(item.pricingVersion) : 1,
             bookingTypes: Array.isArray(item.bookingTypes) ? item.bookingTypes : ['INSTANT', 'SCHEDULED'],
+            approvalStatus: eligMap[serviceId],
+            includedTasks: Array.isArray(item.includedTasks) ? item.includedTasks : undefined,
+            excludedTasks: Array.isArray(item.excludedTasks) ? item.excludedTasks : undefined,
+            equipmentRequirements: item.equipmentRequirements,
+            requireCompletionPhoto: item.requireCompletionPhoto,
+            requireStartPin: item.requireStartPin,
+            genderPreference: item.genderPreference,
             defaultSubServiceId: item.defaultSubServiceId ? String(item.defaultSubServiceId) : subServices[0]?.id,
-            selected: worker.selectedServices.includes(serviceId),
+            selected: worker.selectedServices.includes(serviceId) || eligMap[serviceId] === 'APPROVED',
             subServices,
           };
         });
@@ -773,8 +808,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     });
 
+    const unsubCatalog = webSocketService.onServiceCatalogUpdate(() => {
+      fetchServicesCatalog().catch(() => {});
+    });
+
     return () => {
       unsubWs();
+      unsubCatalog();
     };
   }, [isAuthenticated, worker.id, worker.userId]);
 
