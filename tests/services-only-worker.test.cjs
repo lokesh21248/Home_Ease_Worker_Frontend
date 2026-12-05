@@ -108,6 +108,6 @@ test('Worker onboarding supports real KYC photo picking, gender/dob/experience s
   assert.equal(selScreen.includes('blockedSelections'), true);
 
   const mapper = readRel('src/utils/bookingMapper.ts');
-  assert.equal(mapper.includes('totalAmount * 0.85'), false);
-  assert.equal(mapper.includes('totalAmount * 0.80'), true);
+  assert.equal(mapper.includes('preTaxAmount'), true);
+  assert.equal(mapper.includes('0.85'), true);
 });

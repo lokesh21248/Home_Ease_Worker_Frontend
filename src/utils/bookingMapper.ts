@@ -22,13 +22,16 @@ export const mapBackendBookingToJob = (item: any): Job => {
   const totalAmount = Number(item.totalAmount ?? item.price ?? 0);
   const explicitPayout = item.workerPayout ?? item.workerPayoutSnapshot ?? item.netPayout;
   const hasExplicitPayout = explicitPayout !== undefined && explicitPayout !== null && Number.isFinite(Number(explicitPayout));
+  const taxAmount = Number(item.taxAmount ?? 0);
+  const preTaxAmount = Math.max(0, totalAmount - (Number.isFinite(taxAmount) ? taxAmount : 0));
+  const commissionBasis = preTaxAmount > 0 ? preTaxAmount : totalAmount;
   const netPayout = hasExplicitPayout
     ? Math.max(0, Math.round(Number(explicitPayout) * 100) / 100)
-    : Math.max(0, Math.round(totalAmount * 0.80 * 100) / 100);
+    : Math.max(0, Math.round(commissionBasis * 0.85 * 100) / 100);
   const explicitCommission = item.platformCommission ?? item.platformCommissionSnapshot ?? item.commission;
   const commission = explicitCommission !== undefined && explicitCommission !== null && Number.isFinite(Number(explicitCommission))
     ? Math.round(Number(explicitCommission) * 100) / 100
-    : Math.max(0, Math.round((totalAmount - netPayout) * 100) / 100);
+    : Math.max(0, Math.round((commissionBasis - netPayout) * 100) / 100);
   const durationMins = Number(item.durationMinutes ?? item.estimatedMinutes ?? 0);
   const formattedDuration =
     item.estimatedDuration ||
