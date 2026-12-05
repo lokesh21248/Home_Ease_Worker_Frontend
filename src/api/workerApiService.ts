@@ -19,6 +19,10 @@ export interface RegisterWorkerPayload {
   phoneNumber: string;
   email: string;
   role: 'WORKER';
+  gender?: string;
+  dob?: string;
+  address?: string;
+  experienceYears?: number;
 }
 
 export interface UploadDocResponse {
@@ -27,12 +31,17 @@ export interface UploadDocResponse {
 }
 
 export interface KycRegistrationPayload {
+  fullName?: string;
   address: string;
   panNumber: string;
   panDocUrl: string;
   aadhaarDocUrl: string;
   bankAccountNo: string;
   bankIfsc: string;
+  avatarUrl?: string;
+  gender?: string;
+  dob?: string;
+  experienceYears?: number;
   serviceIds?: string[];
   subServiceIds?: string[];
 }
@@ -343,6 +352,7 @@ class WorkerApiService {
     return {
       workerId: resData?.workerId || activeUserId,
       isVerified: resData?.isVerified ?? false,
+      kycStatus: resData?.kycStatus,
       isOnline: resData?.isOnline ?? false,
       rating: resData?.rating ?? 5.0,
       jobsCompleted: resData?.jobsCompleted ?? 0,

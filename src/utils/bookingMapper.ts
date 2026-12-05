@@ -24,7 +24,7 @@ export const mapBackendBookingToJob = (item: any): Job => {
   const hasExplicitPayout = explicitPayout !== undefined && explicitPayout !== null && Number.isFinite(Number(explicitPayout));
   const netPayout = hasExplicitPayout
     ? Math.max(0, Math.round(Number(explicitPayout) * 100) / 100)
-    : Math.max(0, Math.round(totalAmount * 0.85 * 100) / 100);
+    : Math.max(0, Math.round(totalAmount * 0.80 * 100) / 100);
   const explicitCommission = item.platformCommission ?? item.platformCommissionSnapshot ?? item.commission;
   const commission = explicitCommission !== undefined && explicitCommission !== null && Number.isFinite(Number(explicitCommission))
     ? Math.round(Number(explicitCommission) * 100) / 100

@@ -5,6 +5,7 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -12,8 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../../navigation/types';
 import { DocumentItem, VerificationStatus } from '../../types';
 import { colors } from '../../theme/colors';
-import { borderRadius, shadows, spacing } from '../../theme/spacing';
-import { typography } from '../../theme/typography';
+import { borderRadius, spacing } from '../../theme/spacing';
 import { CustomHeader } from '../../components/CustomHeader';
 import { PremiumCard } from '../../components/PremiumCard';
 import { PrimaryButton } from '../../components/PrimaryButton';
@@ -48,49 +48,82 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
 
   const [uploadError, setUploadError] = useState<string>('');
 
-  const handleDocumentUpload = async (doc: DocumentItem) => {
+  const uploadSelectedFile = async (doc: DocumentItem, localOrRemoteUri: string, pickedFileName?: string) => {
     setUploadError('');
-    const existingRemoteUri =
-      doc.type === 'pan'
-        ? worker.panDocUrl
-        : doc.type === 'aadhaar'
-          ? worker.aadhaarDocUrl
-          : worker.photoUri;
-
-    if (!existingRemoteUri || existingRemoteUri.startsWith('file://mock')) {
-      setUploadError(
-        `No local ${doc.title} file is attached yet. Once your document file is selected or uploaded via verification, it will appear here.`
-      );
-      return;
-    }
-
     setUploadingDocId(doc.id);
-    setUploadProgress(20);
+    setUploadProgress(25);
     const workerId = worker.id || worker.userId || '';
+    const fileName = pickedFileName || `${doc.type}_document.jpg`;
 
     try {
-      setUploadProgress(50);
+      setUploadProgress(55);
       let uploadedUrl = '';
       if (doc.type === 'pan') {
-        const res = await workerApiService.uploadPanDocument(workerId, existingRemoteUri);
+        const res = await workerApiService.uploadPanDocument(workerId, localOrRemoteUri, fileName);
         uploadedUrl = res.url;
         updateWorkerProfile({ panDocUrl: uploadedUrl });
       } else if (doc.type === 'aadhaar') {
-        const res = await workerApiService.uploadAadhaarDocument(workerId, existingRemoteUri);
+        const res = await workerApiService.uploadAadhaarDocument(workerId, localOrRemoteUri, fileName);
         uploadedUrl = res.url;
         updateWorkerProfile({ aadhaarDocUrl: uploadedUrl });
       } else {
-        const res = await workerApiService.uploadWorkerProfilePhoto(workerId, existingRemoteUri);
+        const res = await workerApiService.uploadWorkerProfilePhoto(workerId, localOrRemoteUri, fileName);
         uploadedUrl = res.url;
         updateWorkerProfile({ photoUri: uploadedUrl });
       }
-      uploadDocument(doc.id, `${doc.type}_document`, uploadedUrl);
+      uploadDocument(doc.id, fileName, uploadedUrl);
       setUploadProgress(100);
     } catch (err: any) {
       setUploadError(err?.message || `Failed to upload ${doc.title}. Please try again.`);
     } finally {
       setUploadingDocId(null);
     }
+  };
+
+  const launchPickerAndUpload = async (doc: DocumentItem, source: 'camera' | 'library') => {
+    let picker: any = null;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      picker = require('expo-image-picker');
+    } catch {
+      picker = null;
+    }
+    if (!picker) {
+      setUploadError(`Image picker module is unavailable in this build. Please update the app to upload ${doc.title}.`);
+      return;
+    }
+    try {
+      const permission =
+        source === 'camera'
+          ? await picker.requestCameraPermissionsAsync?.()
+          : await picker.requestMediaLibraryPermissionsAsync?.();
+      if (permission && !permission.granted) {
+        Alert.alert(
+          'Permission Needed',
+          `Allow ${source === 'camera' ? 'camera' : 'photo library'} access in settings to upload your ${doc.title}.`
+        );
+        return;
+      }
+      const result =
+        source === 'camera'
+          ? await picker.launchCameraAsync({ quality: 0.7, allowsEditing: false })
+          : await picker.launchImageLibraryAsync({ quality: 0.7, allowsEditing: false });
+      const asset = result && !result.canceled ? result.assets?.[0] : undefined;
+      if (asset?.uri) {
+        await uploadSelectedFile(doc, asset.uri, asset.fileName || undefined);
+      }
+    } catch (err: any) {
+      setUploadError(err?.message || `Could not open ${source} to pick ${doc.title}.`);
+    }
+  };
+
+  const handleDocumentUpload = async (doc: DocumentItem) => {
+    setUploadError('');
+    Alert.alert(`Upload ${doc.title}`, 'Select a clear photo or scan of your document:', [
+      { text: 'Take Photo', onPress: () => launchPickerAndUpload(doc, 'camera') },
+      { text: 'Choose from Gallery', onPress: () => launchPickerAndUpload(doc, 'library') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const handleContinue = () => {

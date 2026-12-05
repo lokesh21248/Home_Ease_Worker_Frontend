@@ -16,7 +16,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../../navigation/types';
 import { colors } from '../../theme/colors';
 import { borderRadius, shadows, spacing } from '../../theme/spacing';
-import { typography } from '../../theme/typography';
 import { CustomHeader } from '../../components/CustomHeader';
 import { PremiumCard } from '../../components/PremiumCard';
 import { PrimaryButton } from '../../components/PrimaryButton';
@@ -224,12 +223,17 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
     try {
       if (isOnboarding) {
         const kycPayload = {
+          fullName: worker.name || undefined,
           address: worker.address || '',
           panNumber: worker.panNumber || '',
           panDocUrl: worker.panDocUrl || '',
           aadhaarDocUrl: worker.aadhaarDocUrl || '',
           bankAccountNo: bankDetails?.accountNumber || '',
           bankIfsc: bankDetails?.ifscCode || '',
+          avatarUrl: worker.photoUri || undefined,
+          gender: worker.gender ? worker.gender.toUpperCase() : undefined,
+          dob: worker.dob || undefined,
+          experienceYears: worker.experienceYears,
           serviceIds: worker.selectedServices || [],
           subServiceIds: worker.subServiceIds || [],
         };

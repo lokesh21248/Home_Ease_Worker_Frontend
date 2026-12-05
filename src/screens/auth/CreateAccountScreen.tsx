@@ -13,8 +13,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../../navigation/types';
 import { colors } from '../../theme/colors';
-import { borderRadius, shadows, spacing } from '../../theme/spacing';
-import { typography } from '../../theme/typography';
+import { borderRadius, spacing } from '../../theme/spacing';
 import { CustomHeader } from '../../components/CustomHeader';
 import { PremiumCard } from '../../components/PremiumCard';
 import { PrimaryButton } from '../../components/PrimaryButton';
@@ -71,6 +70,9 @@ export const CreateAccountScreen: React.FC<Props> = ({ navigation, route }) => {
       phoneNumber: phoneNumber.trim(),
       email: email.trim(),
       role: 'WORKER' as const,
+      gender: gender.toUpperCase(),
+      dob: dob.trim() || undefined,
+      address: address.trim() || undefined,
     };
 
     updateWorkerProfile({

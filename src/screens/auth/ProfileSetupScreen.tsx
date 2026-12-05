@@ -8,14 +8,14 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../../navigation/types';
 import { colors } from '../../theme/colors';
-import { borderRadius, shadows, spacing } from '../../theme/spacing';
-import { typography } from '../../theme/typography';
+import { borderRadius, spacing } from '../../theme/spacing';
 import { CustomHeader } from '../../components/CustomHeader';
 import { PremiumCard } from '../../components/PremiumCard';
 import { PrimaryButton } from '../../components/PrimaryButton';
@@ -46,6 +46,51 @@ export const ProfileSetupScreen: React.FC<Props> = ({ navigation }) => {
     } else {
       setSelectedLanguages([...selectedLanguages, lang]);
     }
+  };
+
+  const pickAvatarImage = async (source: 'camera' | 'library') => {
+    let picker: any = null;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      picker = require('expo-image-picker');
+    } catch {
+      picker = null;
+    }
+    if (!picker) {
+      Alert.alert('Image Picker Unavailable', 'Please update the app to select a profile photo.');
+      return;
+    }
+    try {
+      if (source === 'camera') {
+        const perm = await picker.requestCameraPermissionsAsync?.();
+        if (!perm?.granted) {
+          Alert.alert('Camera Permission Needed', 'Allow camera access in settings to take a profile photo.');
+          return;
+        }
+        const res = await picker.launchCameraAsync({ quality: 0.7, allowsEditing: true, aspect: [1, 1] });
+        const uri = res && !res.canceled ? res.assets?.[0]?.uri : undefined;
+        if (uri) setPhotoUri(uri);
+      } else {
+        const perm = await picker.requestMediaLibraryPermissionsAsync?.();
+        if (perm && !perm.granted) {
+          Alert.alert('Photos Permission Needed', 'Allow photo library access to choose your profile photo.');
+          return;
+        }
+        const res = await picker.launchImageLibraryAsync({ quality: 0.7, allowsEditing: true, aspect: [1, 1] });
+        const uri = res && !res.canceled ? res.assets?.[0]?.uri : undefined;
+        if (uri) setPhotoUri(uri);
+      }
+    } catch (err: any) {
+      Alert.alert('Photo Selection Failed', err?.message || 'Could not select photo. Please try again.');
+    }
+  };
+
+  const handleChooseAvatar = () => {
+    Alert.alert('Profile Photo', 'Choose how you want to add your partner photo:', [
+      { text: 'Take Photo', onPress: () => pickAvatarImage('camera') },
+      { text: 'Choose from Gallery', onPress: () => pickAvatarImage('library') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const handleContinue = async () => {
@@ -97,15 +142,17 @@ export const ProfileSetupScreen: React.FC<Props> = ({ navigation }) => {
           {/* Avatar Upload Box */}
           <View style={styles.avatarSection}>
             <View style={styles.avatarWrapper}>
-              <Image source={{ uri: photoUri }} style={styles.avatarImage} />
+              {photoUri ? (
+                <Image source={{ uri: photoUri }} style={styles.avatarImage} />
+              ) : (
+                <View style={[styles.avatarImage, { alignItems: 'center', justifyContent: 'center' }]}>
+                  <Ionicons name="person-outline" size={34} color={colors.primary} />
+                </View>
+              )}
               <TouchableOpacity
                 style={styles.cameraCircle}
                 activeOpacity={0.8}
-                onPress={() => {
-                  setPhotoUri(
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&q=80'
-                  );
-                }}
+                onPress={handleChooseAvatar}
               >
                 <Ionicons name="camera-outline" size={16} color="#FFFFFF" />
               </TouchableOpacity>

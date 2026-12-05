@@ -1252,17 +1252,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const submitKycRegistration = async (kycData: {
+    fullName?: string;
     address: string;
     panNumber: string;
     panDocUrl: string;
     aadhaarDocUrl: string;
     bankAccountNo: string;
     bankIfsc: string;
+    avatarUrl?: string;
+    gender?: string;
+    dob?: string;
+    experienceYears?: number;
     serviceIds?: string[];
     subServiceIds?: string[];
   }) => {
     try {
       const res = await workerApiService.registerKyc({
+        fullName: kycData.fullName ?? worker.name,
+        avatarUrl: kycData.avatarUrl ?? worker.photoUri,
+        gender: kycData.gender ?? (worker.gender ? worker.gender.toUpperCase() : undefined),
+        dob: kycData.dob ?? (worker.dob || undefined),
+        experienceYears: kycData.experienceYears ?? worker.experienceYears,
         ...kycData,
         serviceIds: kycData.serviceIds ?? worker.selectedServices,
         subServiceIds: kycData.subServiceIds ?? worker.subServiceIds,

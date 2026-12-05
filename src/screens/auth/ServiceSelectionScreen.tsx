@@ -136,17 +136,43 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
         worker.workingPincodes
       );
 
+      const savedServiceIds = Array.isArray(updatedProfile?.serviceIds)
+        ? updatedProfile.serviceIds
+        : [];
+      const blockedSelections = validSelectedIds.filter((id) => !savedServiceIds.includes(id));
+
       updateWorkerProfile({
         id: updatedProfile?.workerId || worker.id,
-        selectedServices: Array.isArray(updatedProfile?.serviceIds)
-          ? updatedProfile.serviceIds
-          : validSelectedIds,
+        selectedServices: savedServiceIds.length > 0 ? savedServiceIds : validSelectedIds,
         subServiceIds: Array.isArray(updatedProfile?.subServiceIds)
           ? updatedProfile.subServiceIds
           : [],
       });
 
       await fetchWorkerProfile().catch(() => null);
+
+      if (blockedSelections.length > 0 && savedServiceIds.length === 0) {
+        Alert.alert(
+          'Admin Approval Required',
+          'Your selected services are currently pending or rejected for admin approval. Tap "Request Admin Approval for Selected" to submit them for review.',
+          isOnboarding
+            ? [
+                {
+                  text: 'Request & Continue',
+                  onPress: async () => {
+                    try {
+                      await workerApiService.requestServiceApproval(blockedSelections, 'Onboarding request');
+                      await refreshServicesCatalog().catch(() => {});
+                    } catch {}
+                    navigation.navigate('AvailabilitySetup', { isOnboarding: true });
+                  },
+                },
+                { text: 'Stay Here', style: 'cancel' },
+              ]
+            : [{ text: 'OK' }]
+        );
+        return;
+      }
 
       if (isOnboarding) {
         navigation.navigate('AvailabilitySetup', { isOnboarding: true });
@@ -393,24 +419,22 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
       </ScrollView>
 
       <View style={[styles.footer, { gap: 8 }]}>
-        {!isOnboarding && (
-          <TouchableOpacity
-            onPress={handleRequestApproval}
-            disabled={requestingApproval || isSaving}
-            style={{
-              paddingVertical: 11,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: '#155EEF',
-              alignItems: 'center',
-              backgroundColor: '#EFF4FF',
-            }}
-          >
-            <Text style={{ fontSize: 13, fontWeight: '700', color: '#155EEF' }}>
-              {requestingApproval ? 'Submitting Request...' : 'Request Admin Approval for Selected'}
-            </Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          onPress={handleRequestApproval}
+          disabled={requestingApproval || isSaving}
+          style={{
+            paddingVertical: 11,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: '#155EEF',
+            alignItems: 'center',
+            backgroundColor: '#EFF4FF',
+          }}
+        >
+          <Text style={{ fontSize: 13, fontWeight: '700', color: '#155EEF' }}>
+            {requestingApproval ? 'Submitting Request...' : 'Request Admin Approval for Selected'}
+          </Text>
+        </TouchableOpacity>
         <PrimaryButton
           title={
             isSaving

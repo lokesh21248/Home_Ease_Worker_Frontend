@@ -81,3 +81,33 @@ test('Worker app supports service approval requests, task/payout display, and ST
   assert.equal(ws.includes('/topic/services/updates'), true);
   assert.equal(ws.includes('onServiceCatalogUpdate'), true);
 });
+
+test('Worker onboarding supports real KYC photo picking, gender/dob/experience sync, onboarding approval requests, and 0.80 fallback payout', () => {
+  const docScreen = readRel('src/screens/auth/DocumentUploadScreen.tsx');
+  assert.equal(docScreen.includes('expo-image-picker'), true);
+  assert.equal(docScreen.includes('launchImageLibraryAsync'), true);
+  assert.equal(docScreen.includes('launchCameraAsync'), true);
+
+  const profScreen = readRel('src/screens/auth/ProfileSetupScreen.tsx');
+  assert.equal(profScreen.includes('expo-image-picker'), true);
+  assert.equal(profScreen.includes('unsplash.com'), false);
+
+  const createScreen = readRel('src/screens/auth/CreateAccountScreen.tsx');
+  assert.equal(createScreen.includes('gender: gender.toUpperCase()'), true);
+  assert.equal(createScreen.includes('dob: dob.trim()'), true);
+
+  const availScreen = readRel('src/screens/auth/AvailabilitySetupScreen.tsx');
+  assert.equal(availScreen.includes('experienceYears: worker.experienceYears'), true);
+  assert.equal(availScreen.includes('gender: worker.gender'), true);
+
+  const apiSvc = readRel('src/api/workerApiService.ts');
+  assert.equal(apiSvc.includes('kycStatus: resData?.kycStatus'), true);
+
+  const selScreen = readRel('src/screens/auth/ServiceSelectionScreen.tsx');
+  assert.equal(selScreen.includes('{!isOnboarding &&'), false);
+  assert.equal(selScreen.includes('blockedSelections'), true);
+
+  const mapper = readRel('src/utils/bookingMapper.ts');
+  assert.equal(mapper.includes('totalAmount * 0.85'), false);
+  assert.equal(mapper.includes('totalAmount * 0.80'), true);
+});
