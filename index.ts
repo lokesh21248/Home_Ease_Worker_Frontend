@@ -1,9 +1,5 @@
 import './src/polyfills/expoGlobal';
-import { registerRootComponent } from 'expo';
-
-import App from './App';
-
-// registerRootComponent calls AppRegistry.registerComponent('main', () => App);
-// It also ensures that whether you load the app in Expo Go or in a native build,
-// the environment is set up appropriately
-registerRootComponent(App);
+// Register HOMEEASE_WORKER_BACKGROUND_LOCATION at bundle entry before expo-router mounts
+// so Android headless background GPS wakeups always find TaskManager.defineTask registered.
+import './src/services/TrackingLifecycleManager';
+import 'expo-router/entry';

@@ -359,6 +359,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reconcileMissesRef.current = misses;
 
       if (action.kind === 'ADVANCE') {
+        if (action.status !== 'travelling') {
+          void workerTrackingLifecycle.stopTracking(bookingId, 'ARRIVED', false).catch(() => {});
+        }
         const advanced = { ...activeJob, status: action.status };
         setActiveJob(advanced);
         void storageService.saveActiveJob(advanced);
