@@ -73,7 +73,8 @@ export const BookingRequestCard: React.FC<BookingRequestCardProps> = ({
           <View style={styles.metaPill}>
             <Clock size={12} color={colors.textSecondary} />
             <Text style={styles.metaDetailText}>
-              {job.scheduledTime || 'Immediate'} · {job.estimatedDuration || '60 mins'}
+              {job.scheduledTime || 'Immediate'} · {job.estimatedDuration || '1 hour'}
+              {job.workerBufferMinutes ? ` (+${job.workerBufferMinutes}m buffer)` : ''}
             </Text>
           </View>
 

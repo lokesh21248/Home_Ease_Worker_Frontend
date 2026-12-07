@@ -222,6 +222,10 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
     setIsSaving(true);
     try {
       if (isOnboarding) {
+        const expYears =
+          typeof worker.experienceYears === 'number' && Number.isFinite(worker.experienceYears)
+            ? worker.experienceYears
+            : Number(worker.experienceYears) || 0;
         const kycPayload = {
           fullName: worker.name || undefined,
           address: worker.address || '',
@@ -233,7 +237,7 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
           avatarUrl: worker.photoUri || undefined,
           gender: worker.gender ? worker.gender.toUpperCase() : undefined,
           dob: worker.dob || undefined,
-          experienceYears: worker.experienceYears,
+          experienceYears: expYears,
           serviceIds: worker.selectedServices || [],
           subServiceIds: worker.subServiceIds || [],
         };

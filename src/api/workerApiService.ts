@@ -230,13 +230,25 @@ class WorkerApiService {
   // 2. Document Upload & KYC Registration
   // ==========================================
 
+  private resolveMimeType(fileName?: string, explicitMimeType?: string): string {
+    if (explicitMimeType && explicitMimeType.includes('/')) {
+      return explicitMimeType;
+    }
+    const lower = (fileName || '').toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    return 'image/jpeg';
+  }
+
   /**
    * 2.1 Upload Worker Avatar: POST /upload/worker-profile/{workerId}
    */
   public async uploadWorkerProfilePhoto(
     workerId: string,
     fileUri: string,
-    fileName: string = 'avatar.jpg'
+    fileName: string = 'avatar.jpg',
+    explicitMimeType?: string
   ): Promise<UploadDocResponse> {
     const validWorkerId = isValidUuid(workerId)
       ? workerId
@@ -251,12 +263,13 @@ class WorkerApiService {
 
     try {
       const url = API_ENDPOINTS.UPLOAD.WORKER_AVATAR(validWorkerId);
+      const mimeType = this.resolveMimeType(fileName, explicitMimeType);
       const response = await apiClient.uploadFile<UploadDocResponse>(
         url,
         fileUri,
         'file',
         fileName,
-        'image/jpeg'
+        mimeType
       );
       return (response.data as any)?.data ?? response.data;
     } catch (error: any) {
@@ -271,7 +284,8 @@ class WorkerApiService {
   public async uploadPanDocument(
     workerId: string,
     fileUri: string,
-    fileName: string = 'pan_document.png'
+    fileName: string = 'pan_document.jpg',
+    explicitMimeType?: string
   ): Promise<UploadDocResponse> {
     const validWorkerId = isValidUuid(workerId)
       ? workerId
@@ -280,18 +294,19 @@ class WorkerApiService {
     if (!fileUri || fileUri.startsWith('file://mock')) {
       throw new Error('Please choose a real PAN document file before uploading.');
     }
-    if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
+    if (fileUri.startsWith('http://') || fileUri.startsWith('https://') || fileUri.startsWith('/api/v1/upload/')) {
       return { url: fileUri, bucket: 'homeease-worker-kyc' };
     }
 
     try {
       const url = API_ENDPOINTS.UPLOAD.PAN_DOC(validWorkerId);
+      const mimeType = this.resolveMimeType(fileName, explicitMimeType);
       const response = await apiClient.uploadFile<UploadDocResponse>(
         url,
         fileUri,
         'file',
         fileName,
-        'image/png'
+        mimeType
       );
       return (response.data as any)?.data ?? response.data;
     } catch (error: any) {
@@ -306,7 +321,8 @@ class WorkerApiService {
   public async uploadAadhaarDocument(
     workerId: string,
     fileUri: string,
-    fileName: string = 'aadhaar_document.png'
+    fileName: string = 'aadhaar_document.jpg',
+    explicitMimeType?: string
   ): Promise<UploadDocResponse> {
     const validWorkerId = isValidUuid(workerId)
       ? workerId
@@ -315,18 +331,19 @@ class WorkerApiService {
     if (!fileUri || fileUri.startsWith('file://mock')) {
       throw new Error('Please choose a real Aadhaar document file before uploading.');
     }
-    if (fileUri.startsWith('http://') || fileUri.startsWith('https://')) {
+    if (fileUri.startsWith('http://') || fileUri.startsWith('https://') || fileUri.startsWith('/api/v1/upload/')) {
       return { url: fileUri, bucket: 'homeease-worker-kyc' };
     }
 
     try {
       const url = API_ENDPOINTS.UPLOAD.AADHAAR_DOC(validWorkerId);
+      const mimeType = this.resolveMimeType(fileName, explicitMimeType);
       const response = await apiClient.uploadFile<UploadDocResponse>(
         url,
         fileUri,
         'file',
         fileName,
-        'image/png'
+        mimeType
       );
       return (response.data as any)?.data ?? response.data;
     } catch (error: any) {
@@ -698,23 +715,59 @@ class WorkerApiService {
       return (response.data as any)?.data ?? response.data;
     } catch (streamErr: any) {
       if (streamErr?.response?.status === 409 || streamErr?.status === 409) {
-        const conflictErr: any = new Error('This job has already been accepted by another partner.');
+        const respData = streamErr?.response?.data || {};
+        const errorCode = respData?.code || respData?.error || 'CONFLICT';
+        const isScheduleConflict =
+          errorCode === 'SCHEDULE_CONFLICT' || errorCode === 'WORKER_BUSY';
+        const serverMessage =
+          respData?.message ||
+          (isScheduleConflict
+            ? 'This booking conflicts with another confirmed job in your schedule.'
+            : 'This job has already been accepted by another partner.');
+        const conflictErr: any = new Error(serverMessage);
         conflictErr.status = 409;
+        conflictErr.code = errorCode;
         conflictErr.isConflict = true;
+        conflictErr.isScheduleConflict = isScheduleConflict;
+        conflictErr.conflictingBookingId = respData?.conflictingBookingId;
+        conflictErr.conflictStart = respData?.conflictStart;
+        conflictErr.conflictEnd = respData?.conflictEnd;
         throw conflictErr;
       }
 
       // 2. Fallback to standard acceptance endpoint
       const url = API_ENDPOINTS.BOOKINGS.ACCEPT(resolvedBookingId);
-      const response = await apiClient.post<any>(
-        url,
-        { userId: activeUserId },
-        {
-          headers: { 'X-User-Id': activeUserId },
-          params: { userId: activeUserId },
+      try {
+        const response = await apiClient.post<any>(
+          url,
+          { userId: activeUserId },
+          {
+            headers: { 'X-User-Id': activeUserId },
+            params: { userId: activeUserId },
+          }
+        );
+        return (response.data as any)?.data ?? response.data;
+      } catch (acceptErr: any) {
+        if (acceptErr?.response?.status === 409 || acceptErr?.status === 409) {
+          const respData = acceptErr?.response?.data || {};
+          const errorCode = respData?.code || respData?.error || 'CONFLICT';
+          const isScheduleConflict =
+            errorCode === 'SCHEDULE_CONFLICT' || errorCode === 'WORKER_BUSY';
+          const conflictErr: any = new Error(
+            respData?.message ||
+              (isScheduleConflict
+                ? 'This booking conflicts with another confirmed job in your schedule.'
+                : 'This job has already been accepted by another partner.')
+          );
+          conflictErr.status = 409;
+          conflictErr.code = errorCode;
+          conflictErr.isConflict = true;
+          conflictErr.isScheduleConflict = isScheduleConflict;
+          conflictErr.conflictingBookingId = respData?.conflictingBookingId;
+          throw conflictErr;
         }
-      );
-      return (response.data as any)?.data ?? response.data;
+        throw acceptErr;
+      }
     }
   }
 
@@ -1063,6 +1116,53 @@ class WorkerApiService {
     const url = API_ENDPOINTS.BOOKINGS.ADD_SUB_SERVICE(resolvedBookingId);
     const response = await apiClient.post(url, { subServiceId, quantity });
     return (response.data as any)?.data ?? response.data;
+  }
+
+  /**
+   * 4.4.1 Request Additional Service Time: POST /workers/bookings/{bookingId}/extensions
+   */
+  public async requestBookingExtension(
+    bookingId: string,
+    additionalMinutes: number,
+    reason?: string
+  ): Promise<any> {
+    const resolvedBookingId = resolveBookingUuid(bookingId);
+    const activeUserId = this.getRequiredUserId('request additional service time');
+    const url = API_ENDPOINTS.BOOKINGS.REQUEST_EXTENSION(resolvedBookingId);
+    try {
+      const response = await apiClient.post<any>(
+        url,
+        { additionalMinutes, reason: reason?.trim() || undefined },
+        {
+          headers: { 'X-User-Id': activeUserId },
+          params: { userId: activeUserId },
+        }
+      );
+      return (response.data as any)?.data ?? response.data;
+    } catch (err: any) {
+      if (err?.response?.status === 409 || err?.status === 409) {
+        const respData = err?.response?.data || {};
+        const conflictErr: any = new Error(
+          respData?.message || 'Extension overlaps with another scheduled booking in your calendar.'
+        );
+        conflictErr.status = 409;
+        conflictErr.code = respData?.code || respData?.error || 'SCHEDULE_CONFLICT';
+        conflictErr.isScheduleConflict = true;
+        throw conflictErr;
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * 4.4.2 List Booking Extensions: GET /bookings/{bookingId}/extensions
+   */
+  public async getBookingExtensions(bookingId: string): Promise<any[]> {
+    const resolvedBookingId = resolveBookingUuid(bookingId);
+    const url = API_ENDPOINTS.BOOKINGS.EXTENSIONS(resolvedBookingId);
+    const response = await apiClient.get<any>(url);
+    const data = (response.data as any)?.data ?? response.data;
+    return Array.isArray(data) ? data : [];
   }
 
   /**

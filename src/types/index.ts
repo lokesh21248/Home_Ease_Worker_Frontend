@@ -132,7 +132,9 @@ export interface Job {
   location: JobLocation;
   scheduledDate: string;
   scheduledTime: string;
+  scheduledAt?: string;
   scheduledEndAt?: string;
+  expectedCompletionAt?: string;
   bookingType?: 'INSTANT' | 'SCHEDULED';
   estimatedArrivalMinutes?: number;
   price: number;
@@ -152,6 +154,13 @@ export interface Job {
   paymentStatus?: 'PENDING' | 'COMPLETED';
   estimatedDuration: string;
   durationMinutes?: number;
+  confirmedDurationMinutes?: number;
+  extendedDurationMinutes?: number;
+  workerBufferMinutes?: number;
+  allowAdditionalTime?: boolean;
+  maxExtensionMinutes?: number;
+  pendingExtension?: BookingExtensionItem | null;
+  extensions?: BookingExtensionItem[];
   pricingVersion?: number;
   includedTasks?: string[];
   excludedTasks?: string[];
@@ -312,7 +321,30 @@ export interface WorkerScheduleSlot {
   bookingType: 'INSTANT' | 'SCHEDULED' | string;
   isAvailable: boolean;
   slotDurationMins?: number;
+  confirmedDurationMinutes?: number;
+  extendedDurationMinutes?: number;
+  bufferDurationMinutes?: number;
+  workerPayout?: number;
   bookingUuid?: string;
+}
+
+export interface BookingExtensionItem {
+  extensionId: string;
+  bookingId: string;
+  workerId?: string | null;
+  workerName?: string | null;
+  additionalMinutes: number;
+  additionalAmount: number;
+  taxAmount?: number;
+  totalCustomerCharge?: number;
+  additionalWorkerPayout?: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | string;
+  reason?: string | null;
+  rejectionReason?: string | null;
+  previousEndAt?: string | null;
+  proposedEndAt?: string | null;
+  requestedAt?: string | null;
+  respondedAt?: string | null;
 }
 
 export interface WorkerTodaySchedule {

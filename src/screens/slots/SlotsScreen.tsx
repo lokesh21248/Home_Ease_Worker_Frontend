@@ -27,7 +27,14 @@ import { SecondaryButton } from '../../components/SecondaryButton';
 import { EmptyState } from '../../components/EmptyState';
 import { SkeletonCardList } from '../../components/LoadingSkeleton';
 import { ScheduledBookingCard } from '../../components/ScheduledBookingCard';
-import { addDaysToKey, formatIstTime, scheduledDateKey, summarizeWorkingHours, todayIstKey } from '../../utils/schedule';
+import {
+  addDaysToKey,
+  formatIstTime,
+  formatReadableDuration,
+  scheduledDateKey,
+  summarizeWorkingHours,
+  todayIstKey,
+} from '../../utils/schedule';
 
 type FilterType = 'all' | 'today' | 'tomorrow' | 'upcoming' | 'completed' | 'cancelled';
 
@@ -131,7 +138,9 @@ export const SlotsScreen: React.FC = () => {
         {
           text: 'Unblock',
           onPress: async () => {
-            const ok = await deleteWorkerTimeOff(String((existing as any).id));
+            const ok = await deleteWorkerTimeOff(
+              String(existing.timeOffId || (existing as any).id || '')
+            );
             if (!ok) Alert.alert('Not unblocked', "We couldn't update your schedule. Check your connection and try again.");
           },
         },
@@ -289,13 +298,27 @@ export const SlotsScreen: React.FC = () => {
             const isAvailable = slot.isAvailable ?? true;
 
             if (isBooked) {
+              const startText = formatSlotTime(slot.scheduledAt);
+              const endText = slot.scheduledEndAt ? formatIstTime(slot.scheduledEndAt) : '';
+              const slotDur = Number(
+                (slot.confirmedDurationMinutes || slot.slotDurationMins || 0) +
+                  (slot.extendedDurationMinutes || 0)
+              );
+              const windowSummary = [
+                endText ? `${startText} – ${endText}` : startText,
+                slotDur > 0 ? formatReadableDuration(slotDur) : slot.timeWindow,
+                slot.bufferDurationMinutes ? `+${slot.bufferDurationMinutes}m buffer` : '',
+              ]
+                .filter(Boolean)
+                .join(' · ');
+
               return (
                 <ScheduledBookingCard
                   key={slot.bookingId || `slot-${index}`}
                   bookingId={slot.bookingId || ''}
                   serviceName={slot.serviceName || 'Home Service'}
                   customerName={slot.customerName}
-                  scheduledTime={formatSlotTime(slot.scheduledAt)}
+                  scheduledTime={windowSummary}
                   scheduledDate={slot.scheduledAt?.split('T')[0]}
                   locality={slot.address || 'Hyderabad'}
                   status={slot.status || 'SCHEDULED'}

@@ -51,6 +51,8 @@ export const API_ENDPOINTS = {
     VERIFY_PIN: (bookingId: string) => `/workers/bookings/${bookingId}/verify-pin`,
     ADD_SUB_SERVICE: (bookingId: string) => `/workers/bookings/${bookingId}/add-sub-service`,
     COMPLETE: (bookingId: string) => `/workers/bookings/${bookingId}/complete`,
+    REQUEST_EXTENSION: (bookingId: string) => `/workers/bookings/${bookingId}/extensions`,
+    EXTENSIONS: (bookingId: string) => `/bookings/${bookingId}/extensions`,
     REQUESTS: '/workers/bookings/requests',
     JOBS: '/workers/me/jobs',
     DETAILS: (bookingId: string) => `/bookings/${bookingId}`,

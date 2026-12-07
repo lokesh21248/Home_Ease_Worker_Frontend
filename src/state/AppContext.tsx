@@ -24,6 +24,7 @@ import { storageService } from '../services/storageService';
 import { alertFeedbackService } from '../services/alertFeedbackService';
 import { resolveBookingUuid } from '../utils/uuid';
 import { mapBackendBookingToJob } from '../utils/bookingMapper';
+import { hasScheduleOverlapWithBuffer } from '../utils/schedule';
 import { locationService, LocationData, GpsStatus } from '../services/locationService';
 import { workerTrackingLifecycle } from '../services/TrackingLifecycleManager';
 import { webSocketService } from '../services/webSocketService';
@@ -100,6 +101,12 @@ interface AppContextType {
   updateJobStatus: (status: JobStatus) => Promise<void>;
   verifyJobPin: (jobId: string, pinCode: string) => Promise<{ success: boolean; message: string; errorCode?: string; data?: any }>;
   addSubServiceToJob: (jobId: string, subServiceId: string, quantity: number) => Promise<{ success: boolean; message: string }>;
+  requestBookingExtension: (
+    bookingId: string,
+    additionalMinutes: number,
+    reason?: string
+  ) => Promise<{ success: boolean; message: string; extension?: any; isConflict?: boolean }>;
+  refreshActiveBookingExtensions: (bookingId: string) => Promise<void>;
   workerLocation: { lat: number; lng: number };
   locationData: LocationData;
   gpsStatus: GpsStatus;
@@ -362,9 +369,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (action.status !== 'travelling') {
           void workerTrackingLifecycle.stopTracking(bookingId, 'ARRIVED', false).catch(() => {});
         }
-        const advanced = { ...activeJob, status: action.status };
+        const mappedRow = row ? mapBackendBookingToJob(row) : null;
+        const advanced: Job = {
+          ...activeJob,
+          ...(mappedRow
+            ? {
+                confirmedDurationMinutes: mappedRow.confirmedDurationMinutes ?? activeJob.confirmedDurationMinutes,
+                extendedDurationMinutes: mappedRow.extendedDurationMinutes ?? activeJob.extendedDurationMinutes,
+                estimatedDuration: mappedRow.estimatedDuration || activeJob.estimatedDuration,
+                expectedCompletionAt: mappedRow.expectedCompletionAt ?? activeJob.expectedCompletionAt,
+                scheduledEndAt: mappedRow.scheduledEndAt ?? activeJob.scheduledEndAt,
+                netPayout: mappedRow.netPayout ?? activeJob.netPayout,
+                totalAmount: mappedRow.totalAmount ?? activeJob.totalAmount,
+                pendingExtension: mappedRow.pendingExtension ?? null,
+                extensions: mappedRow.extensions ?? activeJob.extensions,
+              }
+            : {}),
+          status: action.status,
+        };
         setActiveJob(advanced);
         void storageService.saveActiveJob(advanced);
+      } else if (action.kind === 'KEEP' && row) {
+        const mappedRow = mapBackendBookingToJob(row);
+        const changed =
+          mappedRow.extendedDurationMinutes !== activeJob.extendedDurationMinutes ||
+          mappedRow.expectedCompletionAt !== activeJob.expectedCompletionAt ||
+          mappedRow.netPayout !== activeJob.netPayout ||
+          mappedRow.pendingExtension?.extensionId !== activeJob.pendingExtension?.extensionId ||
+          mappedRow.pendingExtension?.status !== activeJob.pendingExtension?.status;
+        if (changed) {
+          const synced: Job = {
+            ...activeJob,
+            confirmedDurationMinutes: mappedRow.confirmedDurationMinutes ?? activeJob.confirmedDurationMinutes,
+            extendedDurationMinutes: mappedRow.extendedDurationMinutes ?? activeJob.extendedDurationMinutes,
+            estimatedDuration: mappedRow.estimatedDuration || activeJob.estimatedDuration,
+            expectedCompletionAt: mappedRow.expectedCompletionAt ?? activeJob.expectedCompletionAt,
+            scheduledEndAt: mappedRow.scheduledEndAt ?? activeJob.scheduledEndAt,
+            netPayout: mappedRow.netPayout ?? activeJob.netPayout,
+            totalAmount: mappedRow.totalAmount ?? activeJob.totalAmount,
+            pendingExtension: mappedRow.pendingExtension ?? null,
+            extensions: mappedRow.extensions ?? activeJob.extensions,
+          };
+          setActiveJob(synced);
+          void storageService.saveActiveJob(synced);
+        }
       } else if (action.kind === 'CLEAR') {
         claimedBookingIdsRef.current.delete(bookingId);
         // The server already knows; stop only the local uploader (notifyServer = false).
@@ -780,6 +828,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       console.log('[AppContext] Real-time job request received via WebSocket:', payload);
       const statusRaw = String(payload?.status || '').toUpperCase();
       const eventTypeRaw = String(payload?.type || '').toUpperCase();
+      if (
+        eventTypeRaw === 'EXTENSION_APPROVED' ||
+        eventTypeRaw === 'EXTENSION_REJECTED' ||
+        eventTypeRaw === 'EXTENSION_REQUESTED'
+      ) {
+        const targetId = resolveBookingUuid(payload?.bookingId);
+        const approved = eventTypeRaw === 'EXTENSION_APPROVED';
+        const rejected = eventTypeRaw === 'EXTENSION_REJECTED';
+        if (approved || rejected) {
+          setActiveBannerAlert(
+            approved
+              ? 'Customer approved your extra service time!'
+              : 'Customer declined the extra time request.'
+          );
+          addNotification({
+            title: approved ? 'Extra Time Approved' : 'Extra Time Declined',
+            body: approved
+              ? `Updated completion & payout applied${payload?.additionalMinutes ? ` (+${payload.additionalMinutes} mins)` : ''}.`
+              : payload?.reason || 'Proceed within the confirmed service duration.',
+            type: 'job',
+            jobId: targetId,
+          });
+        }
+        if (targetId) {
+          workerApiService
+            .getBookingDetails(targetId)
+            .then((fresh) => {
+              if (!fresh) return;
+              const mapped = mapBackendBookingToJob(fresh);
+              setActiveJob((prev) =>
+                prev && resolveBookingUuid(prev.bookingId, prev.id) === targetId
+                  ? { ...prev, ...mapped, status: prev.status }
+                  : prev
+              );
+            })
+            .catch(() => {});
+        }
+        fetchAllScheduleSlots().catch(() => {});
+        return;
+      }
       if (statusRaw === 'CONFIRMED' || eventTypeRaw === 'SCHEDULED_BOOKING_CONFIRMED') {
         alertFeedbackService.playJobAlertFeedback();
         const serviceLabel = payload?.serviceName || 'Scheduled Service';
@@ -1317,7 +1405,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Real Booking UUID: Always use the bookingId from the accepted dispatch
     const bId = resolveBookingUuid(job.bookingId, job.id, jobId);
     if (claimedBookingIdsRef.current.has(bId)) return;
+
+    // Pre-flight schedule conflict detection with worker buffer
+    if (job.scheduledAt) {
+      const candidateEndIso =
+        job.expectedCompletionAt ||
+        job.scheduledEndAt ||
+        new Date(Date.parse(job.scheduledAt) + (job.durationMinutes || 60) * 60_000).toISOString();
+      const bufferMins = Number(job.workerBufferMinutes ?? 0);
+      const localConflict = (allScheduleSlots || []).find((slot) => {
+        if (!slot?.bookingId || slot.bookingId === bId) return false;
+        const slotStatus = String(slot.status || '').toUpperCase();
+        if (slotStatus === 'CANCELLED' || slotStatus === 'COMPLETED' || slotStatus === 'REJECTED') {
+          return false;
+        }
+        return hasScheduleOverlapWithBuffer(
+          slot.scheduledAt,
+          slot.scheduledEndAt,
+          job.scheduledAt!,
+          candidateEndIso,
+          Math.max(bufferMins, Number(slot.bufferDurationMinutes ?? 0))
+        );
+      });
+      if (localConflict) {
+        const msg = `Schedule conflict with ${localConflict.serviceName || 'another booking'} (${localConflict.timeWindow || 'overlapping time'}).`;
+        setActiveBannerAlert(`Conflict: ${msg}`);
+        const err: any = new Error(msg);
+        err.status = 409;
+        err.code = 'SCHEDULE_CONFLICT';
+        err.isConflict = true;
+        err.isScheduleConflict = true;
+        throw err;
+      }
+    }
+
     claimedBookingIdsRef.current.add(bId);
+    const previousActiveJob = activeJob;
 
     const acceptedJob: Job = {
       ...job,
@@ -1391,12 +1514,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       claimedBookingIdsRef.current.delete(bId);
       console.warn('[AppContext] acceptJob backend sync error:', err);
+      const isScheduleConflict = Boolean(
+        err?.isScheduleConflict || err?.code === 'SCHEDULE_CONFLICT' || err?.code === 'WORKER_BUSY'
+      );
       const isConflict = err?.status === 409 || err?.isConflict || err?.response?.status === 409;
-      const errorMsg = isConflict ? "Another partner accepted this job faster." : (err?.response?.data?.message || err?.message || "Failed to accept booking.");
-      setActiveJob(null);
-      setJobRequests((prev) => [job, ...prev.filter((j) => j.id !== jobId && j.bookingId !== jobId)]);
-      setActiveBannerAlert(isConflict ? "⚠️ Job Taken: Another partner accepted this request faster." : `⚠️ Booking Conflict: ${errorMsg}`);
-      alertFeedbackService.playTouchFeedback("heavy");
+      const errorMsg = isScheduleConflict
+        ? err?.message || 'This booking overlaps with another confirmed job in your schedule.'
+        : isConflict
+          ? err?.message || 'Another partner accepted this job faster.'
+          : err?.response?.data?.message || err?.message || 'Failed to accept booking.';
+      setActiveJob(previousActiveJob ?? null);
+      setJobRequests((prev) =>
+        isScheduleConflict
+          ? [job, ...prev.filter((j) => j.id !== jobId && j.bookingId !== jobId)]
+          : isConflict
+            ? prev
+            : [job, ...prev.filter((j) => j.id !== jobId && j.bookingId !== jobId)]
+      );
+      setActiveBannerAlert(
+        isScheduleConflict
+          ? `Schedule Conflict: ${errorMsg}`
+          : isConflict
+            ? 'Job Taken: Another partner accepted this request faster.'
+            : `Booking Conflict: ${errorMsg}`
+      );
+      alertFeedbackService.playTouchFeedback('heavy');
       throw err;
     }
   };
@@ -1841,6 +1983,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateJobStatus,
         verifyJobPin,
         addSubServiceToJob,
+        requestBookingExtension: async (bookingId, additionalMinutes, reason) => {
+          const bId = resolveBookingUuid(bookingId);
+          try {
+            const extension = await workerApiService.requestBookingExtension(
+              bId,
+              additionalMinutes,
+              reason
+            );
+            setActiveJob((prev) =>
+              prev && resolveBookingUuid(prev.bookingId, prev.id) === bId
+                ? {
+                    ...prev,
+                    pendingExtension: extension?.status === 'PENDING' ? extension : prev.pendingExtension,
+                    extensions: [
+                      extension,
+                      ...(prev.extensions || []).filter((e) => e.extensionId !== extension?.extensionId),
+                    ],
+                  }
+                : prev
+            );
+            return {
+              success: true,
+              message: 'Extension request sent to customer for approval.',
+              extension,
+            };
+          } catch (err: any) {
+            const isConflict = Boolean(
+              err?.isScheduleConflict ||
+                err?.code === 'SCHEDULE_CONFLICT' ||
+                err?.status === 409 ||
+                err?.response?.status === 409
+            );
+            return {
+              success: false,
+              message:
+                err?.response?.data?.message ||
+                err?.message ||
+                'Unable to request additional time.',
+              isConflict,
+            };
+          }
+        },
+        refreshActiveBookingExtensions: async (bookingId) => {
+          const bId = resolveBookingUuid(bookingId);
+          try {
+            const [fresh, extensions] = await Promise.all([
+              workerApiService.getBookingDetails(bId).catch(() => null),
+              workerApiService.getBookingExtensions(bId).catch(() => []),
+            ]);
+            setActiveJob((prev) => {
+              if (!prev || resolveBookingUuid(prev.bookingId, prev.id) !== bId) return prev;
+              const mapped = fresh ? mapBackendBookingToJob(fresh) : null;
+              const pending =
+                extensions.find((e: any) => e?.status === 'PENDING') ||
+                mapped?.pendingExtension ||
+                null;
+              return {
+                ...prev,
+                ...(mapped
+                  ? {
+                      confirmedDurationMinutes: mapped.confirmedDurationMinutes ?? prev.confirmedDurationMinutes,
+                      extendedDurationMinutes: mapped.extendedDurationMinutes ?? prev.extendedDurationMinutes,
+                      estimatedDuration: mapped.estimatedDuration || prev.estimatedDuration,
+                      expectedCompletionAt: mapped.expectedCompletionAt ?? prev.expectedCompletionAt,
+                      scheduledEndAt: mapped.scheduledEndAt ?? prev.scheduledEndAt,
+                      netPayout: mapped.netPayout ?? prev.netPayout,
+                      totalAmount: mapped.totalAmount ?? prev.totalAmount,
+                    }
+                  : {}),
+                pendingExtension: pending,
+                extensions: extensions.length > 0 ? extensions : mapped?.extensions ?? prev.extensions,
+              };
+            });
+          } catch {
+            // Silent background refresh
+          }
+        },
         workerLocation,
         locationData,
         gpsStatus,

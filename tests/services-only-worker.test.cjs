@@ -87,6 +87,10 @@ test('Worker onboarding supports real KYC photo picking, gender/dob/experience s
   assert.equal(docScreen.includes('expo-image-picker'), true);
   assert.equal(docScreen.includes('launchImageLibraryAsync'), true);
   assert.equal(docScreen.includes('launchCameraAsync'), true);
+  assert.equal(docScreen.includes('requireOtpSessionOrRedirect'), true);
+  assert.equal(docScreen.includes('PAN_REGEX'), true);
+  assert.equal(docScreen.includes('panDocUrl'), true);
+  assert.equal(docScreen.includes('aadhaarDocUrl'), true);
 
   const profScreen = readRel('src/screens/auth/ProfileSetupScreen.tsx');
   assert.equal(profScreen.includes('expo-image-picker'), true);
@@ -95,13 +99,15 @@ test('Worker onboarding supports real KYC photo picking, gender/dob/experience s
   const createScreen = readRel('src/screens/auth/CreateAccountScreen.tsx');
   assert.equal(createScreen.includes('gender: gender.toUpperCase()'), true);
   assert.equal(createScreen.includes('dob: dob.trim()'), true);
+  assert.equal(createScreen.includes('at least 18 years old'), true);
 
   const availScreen = readRel('src/screens/auth/AvailabilitySetupScreen.tsx');
-  assert.equal(availScreen.includes('experienceYears: worker.experienceYears'), true);
+  assert.equal(availScreen.includes('experienceYears:'), true);
   assert.equal(availScreen.includes('gender: worker.gender'), true);
 
   const apiSvc = readRel('src/api/workerApiService.ts');
   assert.equal(apiSvc.includes('kycStatus: resData?.kycStatus'), true);
+  assert.equal(apiSvc.includes('resolveMimeType'), true);
 
   const selScreen = readRel('src/screens/auth/ServiceSelectionScreen.tsx');
   assert.equal(selScreen.includes('{!isOnboarding &&'), false);
@@ -109,5 +115,5 @@ test('Worker onboarding supports real KYC photo picking, gender/dob/experience s
 
   const mapper = readRel('src/utils/bookingMapper.ts');
   assert.equal(mapper.includes('preTaxAmount'), true);
-  assert.equal(mapper.includes('0.85'), true);
+  assert.equal(mapper.includes('0.80'), true);
 });

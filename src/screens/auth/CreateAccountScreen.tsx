@@ -45,7 +45,18 @@ export const CreateAccountScreen: React.FC<Props> = ({ navigation, route }) => {
     if (!phoneNumber.trim()) newErrors.phoneNumber = 'Phone number is required.';
     if (!email.trim() || !email.includes('@')) newErrors.email = 'Valid email is required.';
     if (!address.trim()) newErrors.address = 'Address is required for KYC verification.';
-    if (!dob.trim()) newErrors.dob = 'Date of birth is required (YYYY-MM-DD).';
+    if (!dob.trim()) {
+      newErrors.dob = 'Date of birth is required (YYYY-MM-DD).';
+    } else if (!/^\d{4}-\d{2}-\d{2}$/.test(dob.trim())) {
+      newErrors.dob = 'Enter Date of Birth in YYYY-MM-DD format.';
+    } else {
+      const parsedDob = new Date(`${dob.trim()}T00:00:00Z`);
+      const now = new Date();
+      const eighteenAgo = new Date(Date.UTC(now.getUTCFullYear() - 18, now.getUTCMonth(), now.getUTCDate()));
+      if (Number.isNaN(parsedDob.getTime()) || parsedDob > eighteenAgo) {
+        newErrors.dob = 'Partner must be at least 18 years old.';
+      }
+    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
