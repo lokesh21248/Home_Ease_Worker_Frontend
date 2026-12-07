@@ -23,6 +23,11 @@ import { useApp } from '../../state/AppContext';
 import { openTurnByTurnNavigation, safeGoBack } from '../../utils/navigationHelper';
 import { resolveBookingUuid } from '../../utils/uuid';
 import { workerApiService } from '../../api/workerApiService';
+import {
+  computeExpectedCompletionAt,
+  formatIstTime,
+  formatReadableDuration,
+} from '../../utils/schedule';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'JobDetails'>;
 
@@ -200,10 +205,55 @@ export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
             </View>
 
             <View style={styles.infoCol}>
-              <Text style={styles.infoLabel}>Time Slot</Text>
+              <Text style={styles.infoLabel}>Scheduled Start</Text>
               <View style={styles.infoValueRow}>
                 <Ionicons name="time-outline" size={16} color={colors.primary} />
-                <Text style={styles.infoValue}>{job.scheduledTime}</Text>
+                <Text style={styles.infoValue}>
+                  {liveBooking?.scheduledAt || job.scheduledAt
+                    ? formatIstTime(liveBooking?.scheduledAt || job.scheduledAt)
+                    : job.scheduledTime}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={[styles.infoRow, { marginTop: spacing.md }]}>
+            <View style={styles.infoCol}>
+              <Text style={styles.infoLabel}>Confirmed Duration</Text>
+              <View style={styles.infoValueRow}>
+                <Ionicons name="hourglass-outline" size={16} color={colors.primary} />
+                <Text style={styles.infoValue}>
+                  {formatReadableDuration(
+                    (liveBooking?.confirmedDurationMinutes ??
+                      job.confirmedDurationMinutes ??
+                      job.durationMinutes ??
+                      60) +
+                      (liveBooking?.extendedDurationMinutes ?? job.extendedDurationMinutes ?? 0)
+                  )}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.infoCol}>
+              <Text style={styles.infoLabel}>Expected Completion</Text>
+              <View style={styles.infoValueRow}>
+                <Ionicons name="checkmark-done-outline" size={16} color={colors.primary} />
+                <Text style={styles.infoValue}>
+                  {formatIstTime(
+                    computeExpectedCompletionAt(
+                      liveBooking?.scheduledAt || job.scheduledAt,
+                      (liveBooking?.confirmedDurationMinutes ??
+                        job.confirmedDurationMinutes ??
+                        job.durationMinutes ??
+                        60) +
+                        (liveBooking?.extendedDurationMinutes ?? job.extendedDurationMinutes ?? 0),
+                      liveBooking?.expectedCompletionAt ||
+                        job.expectedCompletionAt ||
+                        liveBooking?.scheduledEndAt ||
+                        job.scheduledEndAt
+                    )
+                  ) || job.scheduledTime}
+                </Text>
               </View>
             </View>
           </View>

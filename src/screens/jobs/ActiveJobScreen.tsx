@@ -31,6 +31,11 @@ import { openTurnByTurnNavigation } from '../../utils/navigationHelper';
 import { resolveBookingUuid } from '../../utils/uuid';
 import { storageService } from '../../services/storageService';
 import { workerApiService } from '../../api/workerApiService';
+import {
+  computeExpectedCompletionAt,
+  formatIstTime,
+  formatReadableDuration,
+} from '../../utils/schedule';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ActiveJob'>;
 
@@ -60,6 +65,8 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
     services,
     verifyJobPin,
     addSubServiceToJob,
+    requestBookingExtension,
+    refreshActiveBookingExtensions,
     rejectJob,
     setActiveJobDirectly,
   } = useApp();
@@ -152,6 +159,35 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
     ''
   );
   const [upsellQuantity, setUpsellQuantity] = useState<number>(1);
+
+  // Additional Service Duration Extension Modal
+  const [isExtensionModalOpen, setIsExtensionModalOpen] = useState<boolean>(false);
+  const [extensionMinutes, setExtensionMinutes] = useState<number>(30);
+  const [extensionReason, setExtensionReason] = useState<string>('');
+  const [isRequestingExtension, setIsRequestingExtension] = useState<boolean>(false);
+  const [extensionError, setExtensionError] = useState<string>('');
+
+  const handleRequestExtension = async () => {
+    if (!currentJob || isRequestingExtension) return;
+    const bId = resolveBookingUuid(currentJob.bookingId, currentJob.id, resolvedBookingId);
+    setExtensionError('');
+    setIsRequestingExtension(true);
+    try {
+      const res = await requestBookingExtension(bId, extensionMinutes, extensionReason);
+      if (res.success) {
+        setIsExtensionModalOpen(false);
+        setExtensionReason('');
+        Alert.alert(
+          'Request Sent to Customer',
+          `Asked customer to approve +${formatReadableDuration(extensionMinutes)}. You will be notified once they respond.`
+        );
+      } else {
+        setExtensionError(res.message);
+      }
+    } finally {
+      setIsRequestingExtension(false);
+    }
+  };
 
   // Service checklist items
   const [checklist, setChecklist] = useState([
@@ -362,6 +398,90 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
               <Text style={styles.orderMetaText}>Booking {currentJob.jobId} · {currentJob.bookingType || 'Service'}</Text>
             </View>
           </View>
+        </View>
+
+        {/* Always-visible Schedule, Duration, Expected Completion & Worker Payout Card */}
+        <View style={styles.scheduleSummaryCard}>
+          <View style={styles.scheduleSummaryRow}>
+            <View style={styles.scheduleMetricBox}>
+              <Text style={styles.scheduleMetricLabel}>CONFIRMED DURATION</Text>
+              <Text style={styles.scheduleMetricValue}>
+                {formatReadableDuration(
+                  (currentJob.confirmedDurationMinutes || currentJob.durationMinutes || 60) +
+                    (currentJob.extendedDurationMinutes || 0)
+                )}
+              </Text>
+              {currentJob.extendedDurationMinutes && currentJob.extendedDurationMinutes > 0 ? (
+                <Text style={styles.scheduleExtendedTag}>
+                  Includes +{formatReadableDuration(currentJob.extendedDurationMinutes)}
+                </Text>
+              ) : null}
+            </View>
+            <View style={styles.scheduleMetricBox}>
+              <Text style={styles.scheduleMetricLabel}>WORKER PAYOUT</Text>
+              <Text style={[styles.scheduleMetricValue, { color: colors.success }]}>
+                ₹{currentJob.netPayout ?? totalBillAmount}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.scheduleTimeDivider} />
+          <View style={styles.scheduleSummaryRow}>
+            <View style={styles.scheduleMetricBox}>
+              <Text style={styles.scheduleMetricLabel}>SCHEDULED START</Text>
+              <Text style={styles.scheduleMetricSub}>
+                {currentJob.scheduledAt ? formatIstTime(currentJob.scheduledAt) : currentJob.scheduledTime || 'Immediate'}
+              </Text>
+            </View>
+            <View style={styles.scheduleMetricBox}>
+              <Text style={styles.scheduleMetricLabel}>EXPECTED COMPLETION</Text>
+              <Text style={styles.scheduleMetricSub}>
+                {formatIstTime(
+                  computeExpectedCompletionAt(
+                    currentJob.scheduledAt,
+                    (currentJob.confirmedDurationMinutes || currentJob.durationMinutes || 60) +
+                      (currentJob.extendedDurationMinutes || 0),
+                    currentJob.expectedCompletionAt || currentJob.scheduledEndAt
+                  )
+                ) || 'Calculated on start'}
+              </Text>
+            </View>
+          </View>
+
+          {currentJob.status === 'started' && currentJob.allowAdditionalTime !== false ? (
+            currentJob.pendingExtension?.status === 'PENDING' ? (
+              <View style={styles.pendingExtensionBanner}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.pendingExtensionTitle}>
+                    Waiting for Customer Approval (+{formatReadableDuration(currentJob.pendingExtension.additionalMinutes)})
+                  </Text>
+                  <Text style={styles.pendingExtensionSub}>
+                    Customer must approve before timer & payout extend.
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.refreshExtBtn}
+                  onPress={() => {
+                    const bId = resolveBookingUuid(currentJob.bookingId, currentJob.id, resolvedBookingId);
+                    void refreshActiveBookingExtensions(bId);
+                  }}
+                >
+                  <Ionicons name="refresh" size={16} color={colors.primary} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.requestExtensionBtn}
+                onPress={() => {
+                  setExtensionError('');
+                  setIsExtensionModalOpen(true);
+                }}
+                accessibilityRole="button"
+              >
+                <Ionicons name="add-circle-outline" size={18} color={colors.primary} />
+                <Text style={styles.requestExtensionBtnText}>Request Additional Time</Text>
+              </TouchableOpacity>
+            )
+          ) : null}
         </View>
         <LocationCard
           address={currentJob.location.address}
@@ -747,6 +867,70 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
               size="lg"
               fullWidth
               onPress={handleConfirmUpsell}
+              style={{ marginTop: spacing.md }}
+            />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Request Additional Service Time Modal */}
+      <Modal visible={isExtensionModalOpen} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.extensionModalCard}>
+            <View style={styles.extensionModalHeader}>
+              <Text style={styles.extensionModalTitle}>Request Additional Time</Text>
+              <TouchableOpacity onPress={() => setIsExtensionModalOpen(false)}>
+                <Ionicons name="close" size={24} color={colors.textPrimary} />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.extensionModalSubtitle}>
+              Select extra duration needed. Requires customer approval & checks your next bookings for conflicts.
+            </Text>
+
+            <View style={styles.extPresetRow}>
+              {[15, 30, 45, 60]
+                .filter((m) => m <= (currentJob.maxExtensionMinutes || 120))
+                .map((mins) => {
+                  const selected = extensionMinutes === mins;
+                  return (
+                    <TouchableOpacity
+                      key={mins}
+                      style={[styles.extPresetChip, selected && styles.extPresetChipSelected]}
+                      onPress={() => {
+                        setExtensionMinutes(mins);
+                        setExtensionError('');
+                      }}
+                    >
+                      <Text style={[styles.extPresetText, selected && styles.extPresetTextSelected]}>
+                        +{formatReadableDuration(mins)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+            </View>
+
+            <TextInput
+              style={styles.extReasonInput}
+              placeholder="Reason (e.g. extra deep cleaning requested by customer)"
+              placeholderTextColor={colors.textMuted}
+              value={extensionReason}
+              onChangeText={setExtensionReason}
+              maxLength={200}
+            />
+
+            {extensionError ? (
+              <View style={styles.extConflictAlert}>
+                <Ionicons name="warning-outline" size={18} color="#B91C1C" />
+                <Text style={styles.extConflictText}>{extensionError}</Text>
+              </View>
+            ) : null}
+
+            <PrimaryButton
+              title={isRequestingExtension ? 'Sending Request...' : 'Send Request to Customer'}
+              size="lg"
+              fullWidth
+              loading={isRequestingExtension}
+              onPress={handleRequestExtension}
               style={{ marginTop: spacing.md }}
             />
           </View>
@@ -1623,6 +1807,171 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 17,
     paddingHorizontal: spacing.sm,
+  },
+  scheduleSummaryCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: borderRadius.lg,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    marginBottom: spacing.md,
+    ...shadows.sm,
+  },
+  scheduleSummaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  scheduleMetricBox: {
+    flex: 1,
+  },
+  scheduleMetricLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.textMuted,
+    letterSpacing: 0.4,
+    marginBottom: 2,
+  },
+  extensionModalCard: {
+    width: '92%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: borderRadius.xl,
+    padding: spacing.lg,
+    ...shadows.md,
+  },
+  extensionModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.xs,
+  },
+  extensionModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  extensionModalSubtitle: {
+    fontSize: 12.5,
+    color: colors.textSecondary,
+    lineHeight: 17,
+  },
+  scheduleMetricValue: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  scheduleMetricSub: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  scheduleExtendedTag: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.primary,
+    marginTop: 2,
+  },
+  scheduleTimeDivider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginVertical: spacing.sm,
+  },
+  requestExtensionBtn: {
+    marginTop: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    backgroundColor: '#EFF6FF',
+  },
+  requestExtensionBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  pendingExtensionBanner: {
+    marginTop: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: borderRadius.md,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#93C5FD',
+  },
+  pendingExtensionTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1E3A8A',
+  },
+  pendingExtensionSub: {
+    fontSize: 11,
+    color: '#1D4ED8',
+    marginTop: 1,
+  },
+  refreshExtBtn: {
+    padding: 6,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+  },
+  extPresetRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: spacing.md,
+  },
+  extPresetChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+  },
+  extPresetChipSelected: {
+    borderColor: colors.primary,
+    backgroundColor: '#EFF6FF',
+  },
+  extPresetText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  extPresetTextSelected: {
+    color: colors.primary,
+  },
+  extReasonInput: {
+    marginTop: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: colors.textPrimary,
+    backgroundColor: '#F8FAFC',
+  },
+  extConflictAlert: {
+    marginTop: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 10,
+    borderRadius: borderRadius.md,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  extConflictText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B91C1C',
   },
 });
 

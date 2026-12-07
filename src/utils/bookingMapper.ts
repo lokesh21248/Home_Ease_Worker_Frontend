@@ -1,4 +1,5 @@
 import { Job } from '../types';
+import { computeExpectedCompletionAt, formatIstTime, formatReadableDuration } from './schedule';
 
 /**
  * Maps incoming backend booking payload (from GET /workers/bookings/requests, WebSocket push, or active booking)
@@ -27,22 +28,27 @@ export const mapBackendBookingToJob = (item: any): Job => {
   const commissionBasis = preTaxAmount > 0 ? preTaxAmount : totalAmount;
   const netPayout = hasExplicitPayout
     ? Math.max(0, Math.round(Number(explicitPayout) * 100) / 100)
-    : Math.max(0, Math.round(commissionBasis * 0.85 * 100) / 100);
+    : Math.max(0, Math.round(preTaxAmount * 0.80 * 100) / 100);
   const explicitCommission = item.platformCommission ?? item.platformCommissionSnapshot ?? item.commission;
   const commission = explicitCommission !== undefined && explicitCommission !== null && Number.isFinite(Number(explicitCommission))
     ? Math.round(Number(explicitCommission) * 100) / 100
-    : Math.max(0, Math.round((commissionBasis - netPayout) * 100) / 100);
-  const durationMins = Number(item.durationMinutes ?? item.estimatedMinutes ?? 0);
+    : Math.max(0, Math.round((preTaxAmount - netPayout) * 100) / 100);
+  const baseDurationMins = Number(
+    item.confirmedDurationMinutes ?? item.durationMinutes ?? item.estimatedMinutes ?? 0
+  );
+  const extendedMins = Number(item.extendedDurationMinutes ?? 0);
+  const durationMins = baseDurationMins > 0 ? baseDurationMins + Math.max(0, extendedMins) : 0;
   const formattedDuration =
-    item.estimatedDuration ||
-    (durationMins > 0
-      ? durationMins >= 60 && durationMins % 60 === 0
-        ? `${durationMins / 60} hr${durationMins > 60 ? 's' : ''}`
-        : `${durationMins} mins`
-      : '1 hr');
+    durationMins > 0
+      ? formatReadableDuration(durationMins)
+      : item.estimatedDuration || '1 hour';
 
   let scheduledDate = 'Today';
   let scheduledTime = 'Immediate';
+  const expectedCompletionAt =
+    item.expectedCompletionAt ||
+    item.scheduledEndAt ||
+    computeExpectedCompletionAt(item.scheduledAt, durationMins > 0 ? durationMins : 60);
   if (item.scheduledAt) {
     try {
       const d = new Date(item.scheduledAt);
@@ -60,13 +66,9 @@ export const mapBackendBookingToJob = (item: any): Job => {
         scheduledDate = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
       }
 
-      scheduledTime = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      if (item.scheduledEndAt) {
-        try {
-          const endD = new Date(item.scheduledEndAt);
-          scheduledTime = `${scheduledTime} - ${endD.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-        } catch {}
-      }
+      const startLabel = formatIstTime(item.scheduledAt) || d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const endLabel = expectedCompletionAt ? formatIstTime(expectedCompletionAt) : '';
+      scheduledTime = endLabel ? `${startLabel} – ${endLabel}` : startLabel;
     } catch {}
   }
 
@@ -133,7 +135,9 @@ export const mapBackendBookingToJob = (item: any): Job => {
     },
     scheduledDate,
     scheduledTime,
-    scheduledEndAt: item.scheduledEndAt,
+    scheduledAt: item.scheduledAt,
+    scheduledEndAt: item.scheduledEndAt || expectedCompletionAt || undefined,
+    expectedCompletionAt: expectedCompletionAt || undefined,
     bookingType,
     estimatedArrivalMinutes: item.estimatedArrivalMinutes,
     price: totalAmount,
@@ -150,6 +154,13 @@ export const mapBackendBookingToJob = (item: any): Job => {
     paymentStatus: item.paymentStatus || 'PENDING',
     estimatedDuration: formattedDuration,
     durationMinutes: durationMins > 0 ? durationMins : undefined,
+    confirmedDurationMinutes: baseDurationMins > 0 ? baseDurationMins : undefined,
+    extendedDurationMinutes: extendedMins > 0 ? extendedMins : 0,
+    workerBufferMinutes: item.workerBufferMinutes != null ? Number(item.workerBufferMinutes) : undefined,
+    allowAdditionalTime: item.allowAdditionalTime !== undefined ? Boolean(item.allowAdditionalTime) : true,
+    maxExtensionMinutes: item.maxExtensionMinutes != null ? Number(item.maxExtensionMinutes) : 120,
+    pendingExtension: item.pendingExtension || (Array.isArray(item.extensions) ? item.extensions.find((e: any) => e?.status === 'PENDING') || null : null),
+    extensions: Array.isArray(item.extensions) ? item.extensions : undefined,
     pricingVersion: item.pricingVersion != null ? Number(item.pricingVersion) : undefined,
     includedTasks: Array.isArray(item.includedTasks) ? item.includedTasks : undefined,
     excludedTasks: Array.isArray(item.excludedTasks) ? item.excludedTasks : undefined,

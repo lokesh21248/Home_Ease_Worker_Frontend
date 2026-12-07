@@ -20,7 +20,10 @@ import { PrimaryButton } from '../../components/PrimaryButton';
 import Input from '../../components/Input';
 import { useApp } from '../../state/AppContext';
 import { workerApiService } from '../../api/workerApiService';
-import { safeGoBack } from '../../utils/navigationHelper';
+import { apiClient } from '../../api/client';
+import { isAuthRequiredError, promptOtpLogin, requireOtpSessionOrRedirect, safeGoBack } from '../../utils/navigationHelper';
+
+const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DocumentUpload'>;
 
@@ -48,7 +51,23 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
 
   const [uploadError, setUploadError] = useState<string>('');
 
-  const uploadSelectedFile = async (doc: DocumentItem, localOrRemoteUri: string, pickedFileName?: string) => {
+  const uploadSelectedFile = async (
+    doc: DocumentItem,
+    localOrRemoteUri: string,
+    pickedFileName?: string,
+    pickedMimeType?: string
+  ) => {
+    const hasSession = apiClient.hasSignedSession() && Boolean(apiClient.getUserId());
+    if (
+      !requireOtpSessionOrRedirect(
+        hasSession,
+        navigation,
+        `Please sign in with your mobile number and OTP before uploading your ${doc.title}.`
+      )
+    ) {
+      return;
+    }
+
     setUploadError('');
     setUploadingDocId(doc.id);
     setUploadProgress(25);
@@ -59,21 +78,47 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
       setUploadProgress(55);
       let uploadedUrl = '';
       if (doc.type === 'pan') {
-        const res = await workerApiService.uploadPanDocument(workerId, localOrRemoteUri, fileName);
+        const res = await workerApiService.uploadPanDocument(
+          workerId,
+          localOrRemoteUri,
+          fileName,
+          pickedMimeType
+        );
         uploadedUrl = res.url;
         updateWorkerProfile({ panDocUrl: uploadedUrl });
       } else if (doc.type === 'aadhaar') {
-        const res = await workerApiService.uploadAadhaarDocument(workerId, localOrRemoteUri, fileName);
+        const res = await workerApiService.uploadAadhaarDocument(
+          workerId,
+          localOrRemoteUri,
+          fileName,
+          pickedMimeType
+        );
         uploadedUrl = res.url;
         updateWorkerProfile({ aadhaarDocUrl: uploadedUrl });
       } else {
-        const res = await workerApiService.uploadWorkerProfilePhoto(workerId, localOrRemoteUri, fileName);
+        const res = await workerApiService.uploadWorkerProfilePhoto(
+          workerId,
+          localOrRemoteUri,
+          fileName,
+          pickedMimeType
+        );
         uploadedUrl = res.url;
         updateWorkerProfile({ photoUri: uploadedUrl });
+      }
+      if (!uploadedUrl || uploadedUrl.startsWith('file://mock')) {
+        throw new Error('Server did not return a valid uploaded document URL.');
       }
       uploadDocument(doc.id, fileName, uploadedUrl);
       setUploadProgress(100);
     } catch (err: any) {
+      if (isAuthRequiredError(err)) {
+        promptOtpLogin(
+          navigation,
+          'OTP Session Required',
+          'Your OTP session is missing or expired. Please sign in with OTP to upload KYC documents.'
+        );
+        return;
+      }
       setUploadError(err?.message || `Failed to upload ${doc.title}. Please try again.`);
     } finally {
       setUploadingDocId(null);
@@ -81,6 +126,16 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
   };
 
   const launchPickerAndUpload = async (doc: DocumentItem, source: 'camera' | 'library') => {
+    const hasSession = apiClient.hasSignedSession() && Boolean(apiClient.getUserId());
+    if (
+      !requireOtpSessionOrRedirect(
+        hasSession,
+        navigation,
+        `Please sign in with your mobile number and OTP before uploading your ${doc.title}.`
+      )
+    ) {
+      return;
+    }
     let picker: any = null;
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -110,7 +165,12 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
           : await picker.launchImageLibraryAsync({ quality: 0.7, allowsEditing: false });
       const asset = result && !result.canceled ? result.assets?.[0] : undefined;
       if (asset?.uri) {
-        await uploadSelectedFile(doc, asset.uri, asset.fileName || undefined);
+        await uploadSelectedFile(
+          doc,
+          asset.uri,
+          asset.fileName || undefined,
+          asset.mimeType || undefined
+        );
       }
     } catch (err: any) {
       setUploadError(err?.message || `Could not open ${source} to pick ${doc.title}.`);
@@ -128,9 +188,22 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
 
   const handleContinue = () => {
     const cleanPan = panNumber.trim().toUpperCase();
-    if (!cleanPan || cleanPan.length !== 10) {
+    if (!PAN_REGEX.test(cleanPan)) {
       setPanError('Please enter a valid 10-character PAN number (e.g. ABCDE1234F).');
       return;
+    }
+
+    const panDoc = documents.find((d) => d.type === 'pan');
+    const aadhaarDoc = documents.find((d) => d.type === 'aadhaar');
+    if (isOnboarding) {
+      if (!worker.panDocUrl && !panDoc?.fileUri) {
+        setUploadError('Please upload your PAN Card photo or scan to continue.');
+        return;
+      }
+      if (!worker.aadhaarDocUrl && !aadhaarDoc?.fileUri) {
+        setUploadError('Please upload your Aadhaar Card photo or scan to continue.');
+        return;
+      }
     }
 
     updateWorkerProfile({

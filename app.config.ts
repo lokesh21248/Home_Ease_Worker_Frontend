@@ -2,7 +2,8 @@ import type { ConfigContext } from 'expo/config';
 
 const googleMapsApiKey =
   process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ||
-  'AIzaSyDbRS73XqF8kq0-6T30FjkTzy1QsUIEw5s';
+  process.env.GOOGLE_MAPS_API_KEY?.trim() ||
+  '';
 
 export default ({ config }: ConfigContext) => {
   const plugins = (config.plugins ?? []).filter((plugin) =>
@@ -38,4 +39,3 @@ export default ({ config }: ConfigContext) => {
     plugins: [...plugins, mapsPlugin],
   };
 };
-

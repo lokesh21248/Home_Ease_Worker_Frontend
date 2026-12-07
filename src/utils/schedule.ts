@@ -125,3 +125,44 @@ export function summarizeWorkingHours(days: WorkingDay[] | null | undefined): st
     })
     .join('; ');
 }
+
+export function formatReadableDuration(minutesInput: number | null | undefined): string {
+  const total = Math.max(0, Math.round(Number(minutesInput) || 0));
+  if (total <= 0) return '1 hour';
+  const hrs = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hrs <= 0) return mins === 1 ? '1 minute' : `${mins} minutes`;
+  const hLabel = hrs === 1 ? '1 hour' : `${hrs} hours`;
+  if (mins <= 0) return hLabel;
+  const mLabel = mins === 1 ? '1 minute' : `${mins} minutes`;
+  return `${hLabel} ${mLabel}`;
+}
+
+export function computeExpectedCompletionAt(
+  scheduledAt: string | null | undefined,
+  durationMinutes: number | null | undefined,
+  explicitEndAt?: string | null
+): string | null {
+  if (explicitEndAt) return explicitEndAt;
+  if (!scheduledAt) return null;
+  const startMs = Date.parse(scheduledAt);
+  const mins = Number(durationMinutes || 0);
+  if (!Number.isFinite(startMs) || mins <= 0) return null;
+  return new Date(startMs + mins * 60_000).toISOString();
+}
+
+export function hasScheduleOverlapWithBuffer(
+  existingStartIso: string,
+  existingEndIso: string,
+  candidateStartIso: string,
+  candidateEndIso: string,
+  bufferMinutes: number = 0
+): boolean {
+  const eStart = Date.parse(existingStartIso);
+  const eEnd = Date.parse(existingEndIso);
+  const cStart = Date.parse(candidateStartIso);
+  const cEnd = Date.parse(candidateEndIso);
+  if (![eStart, eEnd, cStart, cEnd].every(Number.isFinite)) return false;
+  const bufMs = Math.max(0, Number(bufferMinutes) || 0) * 60_000;
+  return cStart < eEnd + bufMs && eStart < cEnd + bufMs;
+}

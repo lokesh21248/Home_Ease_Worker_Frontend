@@ -191,8 +191,10 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
 
               <View style={styles.metricItem}>
                 <Ionicons name="hourglass-outline" size={18} color={colors.primary} />
-                <Text style={styles.metricValue}>{job.estimatedDuration || '30–60m'}</Text>
-                <Text style={styles.metricLabel}>Est. Work</Text>
+                <Text style={styles.metricValue}>{job.estimatedDuration || '1 hour'}</Text>
+                <Text style={styles.metricLabel}>
+                  {job.scheduledTime && job.scheduledTime !== 'Immediate' ? job.scheduledTime : 'Confirmed'}
+                </Text>
               </View>
             </View>
 
