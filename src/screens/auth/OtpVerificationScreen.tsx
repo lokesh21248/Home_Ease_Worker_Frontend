@@ -139,7 +139,7 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
         title="Verification"
         showBack
@@ -190,6 +190,7 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
                   value={digit}
                   onChangeText={(text) => handleOtpChange(text, index)}
                   onKeyPress={(e) => handleKeyPress(e, index)}
+                  accessibilityLabel={`Verification digit ${index + 1} of ${otp.length}`}
                   keyboardType="number-pad"
                   maxLength={1}
                   selectTextOnFocus
@@ -258,7 +259,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   title: {
-    fontSize: 22,
+    fontSize: 28,
     fontWeight: '800',
     color: colors.textPrimary,
   },
@@ -284,16 +285,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   otpCard: {
-    padding: spacing.xl,
+    padding: spacing.md,
   },
   otpRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 6,
     marginBottom: spacing.md,
   },
   otpBox: {
-    width: 44,
-    height: 50,
+    flex: 1,
+    minWidth: 0,
+    height: 54,
     borderRadius: borderRadius.md,
     borderWidth: 1.5,
     borderColor: colors.border,

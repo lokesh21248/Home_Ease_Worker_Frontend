@@ -14,7 +14,7 @@ export const ReviewsRatingsScreen: React.FC = () => {
   const { reviewsOverview } = useApp();
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
         title="Ratings & Reviews"
         subtitle={`Based on ${reviewsOverview.totalReviews} verified service orders`}
@@ -28,10 +28,10 @@ export const ReviewsRatingsScreen: React.FC = () => {
         {/* Rating Hero Card */}
         <PremiumCard style={styles.heroCard}>
           <View style={styles.scoreCol}>
-            <Text style={styles.largeScore}>{reviewsOverview.overallRating}</Text>
+            <Text style={styles.largeScore}>{reviewsOverview.totalReviews > 0 ? reviewsOverview.overallRating : '—'}</Text>
             <View style={styles.starsRow}>
               {[1, 2, 3, 4, 5].map((s) => (
-                <Ionicons key={s} name="star" size={15} color="#F59E0B" />
+                <Ionicons key={s} name={s <= Math.round(reviewsOverview.overallRating) && reviewsOverview.totalReviews > 0 ? 'star' : 'star-outline'} size={15} color={colors.warning} />
               ))}
             </View>
             <Text style={styles.totalReviewsText}>
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   heroCard: {

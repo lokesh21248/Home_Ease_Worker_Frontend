@@ -316,7 +316,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
 
   if (!currentJob) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <CustomHeader
           title="Active Job"
           showBack
@@ -334,7 +334,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
         title="Current booking"
         subtitle={currentJob.serviceName}
@@ -943,12 +943,12 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
 
 const styles = StyleSheet.create({
   focusScroll: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.xl,
     paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   stageHero: {
-    padding: spacing.lg,
+    padding: spacing.xl,
     borderRadius: borderRadius.lg,
     backgroundColor: colors.primarySoft,
     borderWidth: 1,
@@ -978,7 +978,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   stageStatusText: { fontSize: 11, fontWeight: '700', color: colors.primary },
-  stageTitle: { fontSize: 22, lineHeight: 28, fontWeight: '800', color: colors.textPrimary },
+  stageTitle: { fontSize: 26, lineHeight: 32, fontWeight: '800', color: colors.textPrimary },
   stageDescription: {
     fontSize: 14, lineHeight: 21, color: colors.textSecondary,
     marginTop: spacing.sm,
@@ -1063,14 +1063,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   card: {
     marginBottom: spacing.md,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: spacing.md,
@@ -1740,7 +1740,7 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: spacing.md,
     padding: spacing.sm + 2,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.background,
     borderRadius: borderRadius.md,
     borderWidth: 1,
     borderColor: colors.border,
@@ -1954,7 +1954,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 13,
     color: colors.textPrimary,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.background,
   },
   extConflictAlert: {
     marginTop: spacing.sm,

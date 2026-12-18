@@ -31,7 +31,7 @@ export const ScheduledBookingCard: React.FC<ScheduledBookingCardProps> = ({
   customerName,
   scheduledTime,
   scheduledDate,
-  durationMins = 60,
+  durationMins,
   locality = 'Hyderabad',
   status,
   payoutAmount,
@@ -76,7 +76,7 @@ export const ScheduledBookingCard: React.FC<ScheduledBookingCardProps> = ({
 
           <View style={styles.metaItem}>
             <Timer size={13} color={colors.textSecondary} />
-            <Text style={styles.metaText}>{durationMins} Mins</Text>
+            <Text style={styles.metaText}>{durationMins && durationMins > 0 ? `${durationMins} min` : 'Duration unavailable'}</Text>
           </View>
         </View>
       </View>

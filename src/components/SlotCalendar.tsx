@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { colors } from '../theme/colors';
+import { addDaysToKey, todayIstKey } from '../utils/schedule';
 import { borderRadius, shadows, spacing } from '../theme/spacing';
 
 export interface CalendarDay {
@@ -24,19 +25,13 @@ export const SlotCalendar: React.FC<SlotCalendarProps> = ({
 }) => {
   const days: CalendarDay[] = useMemo(() => {
     const list: CalendarDay[] = [];
-    const today = new Date();
+    const today = todayIstKey();
 
     for (let i = 0; i < daysCount; i++) {
-      const d = new Date(today);
-      d.setDate(today.getDate() + i);
-
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const dateString = `${year}-${month}-${day}`;
-
-      const dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
-      const dayNumber = d.getDate();
+      const dateString = addDaysToKey(today, i);
+      const d = new Date(dateString + 'T12:00:00Z');
+      const dayName = d.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
+      const dayNumber = d.getUTCDate();
       const isToday = i === 0;
 
       list.push({
@@ -63,6 +58,9 @@ export const SlotCalendar: React.FC<SlotCalendarProps> = ({
           return (
             <TouchableOpacity
               key={item.dateString}
+              accessibilityRole="button"
+              accessibilityLabel={item.dateString}
+              accessibilityState={{ selected: isSelected }}
               activeOpacity={0.75}
               onPress={() => onSelectDate(item.dateString)}
               style={[
@@ -95,12 +93,12 @@ const styles = StyleSheet.create({
     marginVertical: spacing.sm,
   },
   scrollContent: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: 0,
     gap: spacing.sm,
   },
   dayCard: {
     width: 54,
-    height: 72,
+    height: 78,
     borderRadius: borderRadius.md,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,

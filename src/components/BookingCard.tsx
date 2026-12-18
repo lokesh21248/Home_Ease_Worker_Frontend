@@ -58,10 +58,10 @@ export const BookingCard: React.FC<BookingCardProps> = ({
       {/* Top Header: Service Name & Status Badge */}
       <View style={styles.headerRow}>
         <View style={styles.serviceMeta}>
-          <Text style={styles.serviceName} numberOfLines={1}>
+          <Text style={styles.serviceName} numberOfLines={2}>
             {job.serviceName}
           </Text>
-          <Text style={styles.jobIdText}>#{job.jobId}</Text>
+          <Text style={styles.jobIdText}>{job.bookingType === 'INSTANT' ? 'Instant' : job.bookingType === 'SCHEDULED' ? 'Scheduled' : 'Booking'} · #{job.jobId}</Text>
         </View>
         <View style={[styles.statusBadge, { backgroundColor: badge.bg }]}>
           <Text style={[styles.statusBadgeText, { color: badge.text }]}>{badge.label}</Text>
@@ -97,7 +97,7 @@ export const BookingCard: React.FC<BookingCardProps> = ({
         {/* Payout Tag */}
         <View style={styles.payoutContainer}>
           <Text style={styles.payoutLabel}>Net Payout</Text>
-          <Text style={styles.payoutValue}>₹{job.netPayout || job.price}</Text>
+          <Text style={styles.payoutValue}>₹{job.netPayout ?? job.price}</Text>
         </View>
       </View>
 

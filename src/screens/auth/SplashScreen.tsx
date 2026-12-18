@@ -31,13 +31,6 @@ export const SplashScreen: React.FC<Props> = ({ navigation }) => {
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <StatusBar style="dark" />
 
-      <View style={styles.topBadgeContainer}>
-        <View style={styles.badge}>
-          <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary} />
-          <Text style={styles.badgeText}>OFFICIAL SERVICE PARTNER APP</Text>
-        </View>
-      </View>
-
       <View style={styles.centerContent}>
         {/* App Logo Emblem */}
         <View style={styles.logoOuterCircle}>
@@ -53,40 +46,24 @@ export const SplashScreen: React.FC<Props> = ({ navigation }) => {
 
         {/* Tagline */}
         <View style={styles.taglineBox}>
-          <Text style={styles.taglineMain}>Manage Bookings • Earn Daily</Text>
+          <Text style={styles.taglineMain}>Your work, on your schedule.</Text>
         </View>
 
         <Text style={styles.description}>
-          The dedicated pro partner application for certified cleaners, electricians, plumbers, and home service specialists.
+          Accept bookings, manage your availability and track your earnings.
         </Text>
       </View>
 
       {/* Bottom CTA and trust badges */}
       <View style={styles.bottomContainer}>
         <PrimaryButton
-          title="Get Started as Partner"
+          title="Get started"
           size="lg"
           fullWidth
           onPress={() => navigation.navigate('Login')}
           iconRight={<Ionicons name="arrow-forward-outline" size={18} color="#FFFFFF" />}
         />
 
-        <View style={styles.trustRow}>
-          <View style={styles.trustItem}>
-            <Ionicons name="flash-outline" size={14} color={colors.primary} />
-            <Text style={styles.trustText}>Direct IMPS</Text>
-          </View>
-          <View style={styles.trustDot} />
-          <View style={styles.trustItem}>
-            <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary} />
-            <Text style={styles.trustText}>Verified Customers</Text>
-          </View>
-          <View style={styles.trustDot} />
-          <View style={styles.trustItem}>
-            <Ionicons name="star-outline" size={14} color={colors.primary} />
-            <Text style={styles.trustText}>5-Star Network</Text>
-          </View>
-        </View>
       </View>
     </SafeAreaView>
   );
@@ -97,6 +74,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
     justifyContent: 'space-between',
+    paddingTop: spacing.huge,
   },
   topBadgeContainer: {
     alignItems: 'center',
@@ -120,6 +98,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
   },
   centerContent: {
+    flex: 1,
+    justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: spacing.xl,
   },
@@ -142,7 +122,8 @@ const styles = StyleSheet.create({
     ...shadows.sm,
   },
   appName: {
-    fontSize: 30,
+    fontSize: 34,
+    textAlign: 'center',
     fontWeight: '900',
     color: colors.textPrimary,
     letterSpacing: -0.5,

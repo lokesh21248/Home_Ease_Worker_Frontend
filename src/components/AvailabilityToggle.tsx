@@ -59,7 +59,7 @@ export const AvailabilityToggle: React.FC<AvailabilityToggleProps> = ({
   const switchDisabled = view.tone === 'unknown';
 
   return (
-    <View style={[styles.card, style]}>
+    <View style={[styles.card, view.switchOn && styles.onlineCard, style]}>
       <View style={styles.topRow}>
         <View style={styles.leftCol}>
           <View style={styles.statusRow}>
@@ -107,11 +107,15 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    minHeight: 98,
+    padding: spacing.xl,
+    minHeight: 112,
     borderWidth: 1,
     borderColor: colors.border,
     ...shadows.sm,
+  },
+  onlineCard: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primary,
   },
   topRow: {
     flexDirection: 'row',
@@ -134,8 +138,9 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   statusLabel: {
-    fontSize: typography.fontSize.xs,
-    fontFamily: typography.fontFamily.bold,
+    fontSize: 20,
+    fontWeight: '800',
+    flexShrink: 1,
     letterSpacing: 0.1,
     color: colors.textPrimary,
   },
@@ -143,7 +148,7 @@ const styles = StyleSheet.create({
     fontSize: typography.fontSize.sm,
     fontFamily: typography.fontFamily.regular,
     color: colors.textSecondary,
-    lineHeight: 18,
+    lineHeight: 21,
   },
   switchWrapper: {
     minWidth: 50,

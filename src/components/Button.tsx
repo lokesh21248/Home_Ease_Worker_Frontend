@@ -53,15 +53,18 @@ export const Button: React.FC<ButtonProps> = ({
     // Size
     switch (size) {
       case 'sm':
+        base.minHeight = 44;
         base.paddingVertical = spacing.xs + 2;
         base.paddingHorizontal = spacing.md;
         break;
       case 'lg':
+        base.minHeight = 56;
         base.paddingVertical = spacing.lg;
         base.paddingHorizontal = spacing.xxl;
         break;
       case 'md':
       default:
+        base.minHeight = 52;
         base.paddingVertical = spacing.md + 2;
         base.paddingHorizontal = spacing.xl;
         break;
@@ -107,7 +110,7 @@ export const Button: React.FC<ButtonProps> = ({
   const getTextStyle = (): TextStyle => {
     let color = colors.textInverse;
 
-    if (variant === 'outline' || variant === 'ghost') {
+    if (variant === 'outline' || variant === 'ghost' || variant === 'secondary') {
       color = colors.primary;
     }
 
@@ -126,13 +129,16 @@ export const Button: React.FC<ButtonProps> = ({
     <TouchableOpacity
       activeOpacity={0.8}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
       style={[getContainerStyle(), style]}
     >
       {loading ? (
         <ActivityIndicator
           size="small"
-          color={variant === 'outline' || variant === 'ghost' ? colors.primary : colors.textInverse}
+          color={variant === 'outline' || variant === 'ghost' || variant === 'secondary' ? colors.primary : colors.textInverse}
         />
       ) : (
         <View style={styles.contentRow}>

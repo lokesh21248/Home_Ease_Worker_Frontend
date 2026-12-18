@@ -93,7 +93,7 @@ export const SupportScreen: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
         title="Partner Help & Support"
         subtitle="24/7 dedicated partner assistance"
@@ -205,7 +205,7 @@ export const SupportScreen: React.FC = () => {
 
       {/* Live Chat Support Modal */}
       <Modal visible={isChatModalVisible} animationType="slide">
-        <SafeAreaView style={styles.chatModalContainer} edges={['top']}>
+        <SafeAreaView style={styles.chatModalContainer} edges={['top', 'bottom']}>
           <CustomHeader
             title="Partner Live Support"
             subtitle="Typical reply within 2 minutes"
@@ -273,7 +273,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   contactRow: {
@@ -346,7 +346,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '700',
     color: colors.textPrimary,
   },

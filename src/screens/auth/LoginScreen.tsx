@@ -75,7 +75,7 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.keyboardView}
@@ -89,15 +89,15 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
             <View style={styles.iconCircle}>
               <Ionicons name="construct-outline" size={32} color={colors.primary} />
             </View>
-            <Text style={styles.brandTitle}>HomeEase Partner</Text>
+            <Text style={styles.brandTitle}>Welcome to HomeEase</Text>
             <Text style={styles.subtitle}>
-              Sign in with your verified mobile number to receive instant bookings
+              Sign in or register using your mobile number.
             </Text>
           </View>
 
           {/* Form Card */}
           <PremiumCard style={styles.card}>
-            <Text style={styles.inputLabel}>Mobile Phone Number</Text>
+            <Text style={styles.inputLabel}>Mobile number</Text>
             <View style={[styles.phoneInputRow, Boolean(error) && styles.inputRowError]}>
               {/* Country Code Pill */}
               <View style={styles.countryCodeBox}>
@@ -107,13 +107,14 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
               {/* Mobile Number Input */}
               <TextInput
                 ref={phoneInputRef}
-                placeholder="98765 43210"
+                placeholder="Enter 10-digit number"
                 placeholderTextColor={colors.textSecondary}
                 value={phoneNumber}
                 onChangeText={(text) => {
                   setPhoneNumber(text);
                   if (error) setError('');
                 }}
+                accessibilityLabel="Mobile number"
                 keyboardType="phone-pad"
                 maxLength={10}
                 style={styles.textInput}
@@ -123,7 +124,7 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
             <PrimaryButton
-              title="Send Verification Code"
+              title="Send OTP"
               onPress={handleContinue}
               size="lg"
               fullWidth
@@ -166,9 +167,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.xl,
     paddingVertical: spacing.xl,
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     flexGrow: 1,
   },
   header: {
@@ -185,7 +186,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   brandTitle: {
-    fontSize: 24,
+    fontSize: 30,
     fontWeight: '900',
     color: colors.textPrimary,
     letterSpacing: -0.5,

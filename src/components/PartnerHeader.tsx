@@ -27,8 +27,8 @@ interface PartnerHeaderProps {
 export const PartnerHeader: React.FC<PartnerHeaderProps> = ({
   partnerName,
   avatarUrl,
-  isVerified = true,
-  locality = 'Hyderabad',
+  isVerified = false,
+  locality = 'Location unavailable',
   isOnline = false,
   unreadCount = 0,
   onPressNotifications,
@@ -40,6 +40,8 @@ export const PartnerHeader: React.FC<PartnerHeaderProps> = ({
       {/* Left: Avatar & Greeting */}
       <TouchableOpacity
         style={styles.profileSection}
+        accessibilityRole="button"
+        accessibilityLabel="Open your profile"
         onPress={onPressProfile}
         activeOpacity={0.8}
       >
@@ -90,6 +92,7 @@ export const PartnerHeader: React.FC<PartnerHeaderProps> = ({
         style={styles.notificationBtn}
         onPress={onPressNotifications}
         activeOpacity={0.8}
+        accessibilityRole="button"
         accessibilityLabel="Notifications"
       >
         <Bell size={20} color={colors.textPrimary} />
@@ -110,7 +113,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
@@ -172,9 +175,10 @@ const styles = StyleSheet.create({
   },
   partnerName: {
     fontSize: typography.fontSize.md,
-    fontFamily: typography.fontFamily.bold,
+    fontWeight: '700',
     color: colors.textPrimary,
-    maxWidth: 160,
+    flexShrink: 1,
+    minWidth: 0,
   },
   verifiedIcon: {
     marginLeft: 4,
@@ -191,8 +195,8 @@ const styles = StyleSheet.create({
     marginLeft: 3,
   },
   notificationBtn: {
-    width: 42,
-    height: 42,
+    width: 48,
+    height: 48,
     borderRadius: borderRadius.md,
     backgroundColor: colors.background,
     borderWidth: 1,

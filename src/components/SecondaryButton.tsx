@@ -41,9 +41,9 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
   variant = 'outline',
 }) => {
   const sizeStyles = {
-    sm: { paddingVertical: 8, paddingHorizontal: spacing.md, minHeight: 36 },
-    md: { paddingVertical: 12, paddingHorizontal: spacing.xl, minHeight: 48 },
-    lg: { paddingVertical: 15, paddingHorizontal: spacing.xxl, minHeight: 54 },
+    sm: { paddingVertical: 8, paddingHorizontal: spacing.md, minHeight: 44 },
+    md: { paddingVertical: 12, paddingHorizontal: spacing.xl, minHeight: 52 },
+    lg: { paddingVertical: 15, paddingHorizontal: spacing.xxl, minHeight: 56 },
   }[size];
 
   const variantStyle =
@@ -55,6 +55,9 @@ export const SecondaryButton: React.FC<SecondaryButtonProps> = ({
     <TouchableOpacity
       activeOpacity={0.75}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
       style={[
         styles.button,
@@ -96,6 +99,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 1,
   },
   leftIcon: {
     marginRight: spacing.sm,
@@ -108,6 +112,8 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontWeight: '700',
     fontSize: 15,
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });
 

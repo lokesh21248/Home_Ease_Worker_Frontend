@@ -355,7 +355,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   card: {
@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: spacing.md,

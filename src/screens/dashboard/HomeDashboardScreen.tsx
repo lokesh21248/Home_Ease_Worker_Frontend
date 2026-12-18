@@ -140,7 +140,7 @@ export const HomeDashboardScreen: React.FC = () => {
   };
 
   const handleCardReject = (job: Job) => {
-    rejectJob(job.id, 'Partner declined');
+    rejectJob(resolveBookingUuid(job.bookingId, job.id), 'Partner declined');
   };
 
   const handleRefresh = async () => {
@@ -165,13 +165,6 @@ export const HomeDashboardScreen: React.FC = () => {
     .slice(0, 2);
 
   const requestsCount = jobRequests.length;
-  const actionTitle = requestsCount > 0 ? 'New booking requests'
-    : isOnline ? 'Ready for new bookings' : 'Go online to get bookings';
-  const actionDescription = requestsCount > 0
-    ? (requestsCount === 1 ? '1 request is waiting for your response.' : String(requestsCount) + ' requests are waiting for your response.')
-    : isOnline
-      ? 'Keep this app running and check that your services and pincodes are selected.'
-      : 'Switch on availability above when you are ready to work.';
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -215,7 +208,7 @@ export const HomeDashboardScreen: React.FC = () => {
         }
       >
         <Text style={styles.pageHeading}>Your work today</Text>
-        <Text style={styles.pageSubtitle}>Go online, accept a booking, and follow each step.</Text>
+        <Text style={styles.pageSubtitle}>{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' })}</Text>
 
         {!isAuthenticated ? (
           <View style={[styles.setupBannerCard, styles.sectionSpacing]}>
@@ -277,7 +270,7 @@ export const HomeDashboardScreen: React.FC = () => {
           // The fix for whatever the backend says is missing ("Enable location" / "Complete setup"). It sits beside the
           // availability card, which keeps the switch as that card's only touch target.
           <TouchableOpacity
-            style={[styles.setupBannerButton, styles.sectionSpacing, { alignSelf: 'flex-start' }]}
+            style={[styles.setupBannerButton, styles.sectionSpacing]}
             activeOpacity={0.85}
             onPress={() => void handleAvailabilityAction(availability.action!.kind)}
             accessibilityRole="button"
@@ -295,9 +288,9 @@ export const HomeDashboardScreen: React.FC = () => {
                 <Ionicons name="arrow-forward" size={20} color={colors.primary} />
               </View>
               <View style={styles.nextStepBody}>
-                <Text style={styles.nextStepEyebrow}>YOUR NEXT STEP</Text>
+                <Text style={styles.nextStepEyebrow}>What to do next</Text>
                 <Text style={styles.nextStepTitle}>{WORKER_NEXT_STEP[activeJob.status]}</Text>
-                <Text style={styles.nextStepDetail}>Tap the current job below to continue.</Text>
+
               </View>
             </View>
             <ActiveJobCard
@@ -320,40 +313,14 @@ export const HomeDashboardScreen: React.FC = () => {
               }}
             />
           </View>
-        ) : (
-          <View style={[styles.nextStepCard, styles.sectionSpacing]}>
-            <View style={[styles.stepIcon, !isOnline && styles.offlineIcon]}>
-              <Ionicons
-                name={requestsCount > 0 ? 'notifications-outline' : isOnline ? 'checkmark-circle-outline' : 'power-outline'}
-                size={21}
-                color={isOnline ? colors.primary : colors.textSecondary}
-              />
-            </View>
-            <View style={styles.nextStepBody}>
-              <Text style={styles.nextStepEyebrow}>WHAT TO DO NEXT</Text>
-              <Text style={styles.nextStepTitle}>{actionTitle}</Text>
-              <Text style={styles.nextStepDetail}>{actionDescription}</Text>
-              {requestsCount > 0 ? (
-                <TouchableOpacity
-                  style={styles.primaryAction}
-                  onPress={() => navigation.navigate('JobRequests')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Review new booking requests"
-                >
-                  <Text style={styles.primaryActionText}>View requests</Text>
-                  <Ionicons name="arrow-forward" size={17} color={colors.textInverse} />
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          </View>
-        )}
+        ) : null}
 
         <View style={styles.section}>
           <SectionHeader
-            title="New requests"
+            title="Booking requests"
             subtitle={requestsCount > 0
               ? (requestsCount === 1 ? '1 booking needs a response' : String(requestsCount) + ' bookings need a response')
-              : 'Bookings sent to you appear here'}
+              : undefined}
             badge={requestsCount > 0 ? requestsCount : undefined}
             actionText={requestsCount > 0 ? 'View all' : undefined}
             onAction={() => navigation.navigate('JobRequests')}
@@ -382,7 +349,6 @@ export const HomeDashboardScreen: React.FC = () => {
         <View style={styles.section}>
           <SectionHeader
             title="Upcoming bookings"
-            subtitle="Your next scheduled service visits"
             actionText="See schedule"
             onAction={() => navigation.navigate('MainTabs', { screen: 'SlotsTab' })}
           />
@@ -398,7 +364,7 @@ export const HomeDashboardScreen: React.FC = () => {
                 scheduledTime={time}
                 scheduledDate={date}
                 locality={slot.locality || slot.customerAddress || 'Address to confirm'}
-                durationMins={slot.durationMins || 60}
+                durationMins={slot.durationMins}
                 status={slot.status || 'CONFIRMED'}
                 payoutAmount={slot.payoutAmount ?? slot.totalAmount ?? slot.price}
                 onPress={() => navigation.navigate('MainTabs', { screen: 'SlotsTab' })}
@@ -416,7 +382,7 @@ export const HomeDashboardScreen: React.FC = () => {
         </View>
 
         <View style={styles.section}>
-          <SectionHeader title="Today's summary" subtitle="Your work and earnings" />
+          <SectionHeader title="Today's summary" />
           <EarningsSummaryCard
             todayEarnings={dashboardMetrics.todayEarnings || 0}
             completedJobsCount={dashboardMetrics.completedJobs || 0}
@@ -439,12 +405,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.xl,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xxxl + 32,
   },
   pageHeading: {
-    fontSize: 22,
+    fontSize: 30,
     fontWeight: '800',
     color: colors.textPrimary,
   },

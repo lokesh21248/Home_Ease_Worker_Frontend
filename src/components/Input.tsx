@@ -69,6 +69,7 @@ export const Input: React.FC<InputProps> = ({
         )}
 
         <TextInput
+          accessibilityLabel={label}
           style={[styles.input, inputStyle]}
           placeholderTextColor={colors.textMuted}
           onFocus={(e) => {
@@ -122,12 +123,12 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1.5,
+    backgroundColor: colors.surfaceAlt,
+    borderWidth: 1,
     borderColor: colors.border,
     borderRadius: borderRadius.md,
     paddingHorizontal: spacing.md,
-    minHeight: 52,
+    minHeight: 56,
   },
   inputFocused: {
     borderColor: colors.primary,
@@ -148,7 +149,10 @@ const styles = StyleSheet.create({
   },
   rightIconContainer: {
     marginLeft: spacing.sm,
-    padding: spacing.xs,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   prefixContainer: {
     flexDirection: 'row',
