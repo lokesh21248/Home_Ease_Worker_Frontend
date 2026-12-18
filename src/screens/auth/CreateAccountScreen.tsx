@@ -114,7 +114,7 @@ export const CreateAccountScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
         title="Create Partner Profile"
         subtitle="Step 1 of 5 • Basic Details"
@@ -285,14 +285,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   card: {
     marginBottom: spacing.md,
   },
   cardHeading: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.textPrimary,
   },

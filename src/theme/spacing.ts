@@ -12,9 +12,9 @@ export const spacing = {
 export const borderRadius = {
   xs: 6,
   sm: 10,
-  md: 14, // 14px card standard
-  lg: 18, // 18px card standard
-  xl: 22,
+  md: 14,
+  lg: 20,
+  xl: 24,
   xxl: 28,
   full: 9999,
 };
@@ -30,7 +30,7 @@ export const shadows = {
   sm: {
     shadowColor: '#101B35',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
+    shadowOpacity: 0.045,
     shadowRadius: 3,
     elevation: 1,
   },
@@ -46,6 +46,6 @@ export const shadows = {
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.08,
     shadowRadius: 16,
-    elevation: 4,
+    elevation: 3,
   },
 };

@@ -119,7 +119,7 @@ export const ProfileSetupScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
         title="Professional Profile"
         subtitle="Step 2 of 5 • Photo & Bio"
@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   avatarSection: {

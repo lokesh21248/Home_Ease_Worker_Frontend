@@ -24,7 +24,7 @@ import { useApp } from '../../state/AppContext';
 import { resolveBookingUuid } from '../../utils/uuid';
 import { Job } from '../../types';
 
-type TabType = 'All' | 'Requests' | 'Active' | 'Scheduled' | 'Completed';
+type TabType = 'All' | 'Requests' | 'Active' | 'Instant' | 'Scheduled' | 'Completed';
 
 export const JobsTabScreen: React.FC = () => {
   const navigation = useNavigation();
@@ -54,7 +54,7 @@ export const JobsTabScreen: React.FC = () => {
   };
 
   const scheduledJobs = [...(activeJob ? [activeJob] : []), ...jobRequests].filter(
-    (j) => j.bookingType === 'SCHEDULED' || (j.scheduledDate && j.scheduledDate !== 'Today')
+    (j) => j.bookingType === 'SCHEDULED'
   );
 
   const getDedupedAllJobs = (): Job[] => {
@@ -80,6 +80,8 @@ export const JobsTabScreen: React.FC = () => {
         return jobRequests;
       case 'Active':
         return activeJob ? [activeJob] : [];
+      case 'Instant':
+        return getDedupedAllJobs().filter((job) => job.bookingType === 'INSTANT');
       case 'Scheduled':
         return scheduledJobs;
       case 'Completed':
@@ -96,6 +98,7 @@ export const JobsTabScreen: React.FC = () => {
     { key: 'All', label: 'All', count: getDedupedAllJobs().length },
     { key: 'Requests', label: 'Requests', count: jobRequests.length },
     { key: 'Active', label: 'Active', count: activeJob ? 1 : 0 },
+    { key: 'Instant', label: 'Instant', count: getDedupedAllJobs().filter((job) => job.bookingType === 'INSTANT').length },
     { key: 'Scheduled', label: 'Scheduled', count: scheduledJobs.length },
     { key: 'Completed', label: 'Completed', count: completedJobs.length },
   ];
@@ -148,8 +151,8 @@ export const JobsTabScreen: React.FC = () => {
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Top Header */}
       <CustomHeader
-        title="Jobs & Bookings"
-        subtitle={`${jobRequests.length} pending • ${activeJob ? '1 active job' : 'Available for orders'}`}
+        title="My bookings"
+        subtitle={`${jobRequests.length} pending • ${activeJob ? '1 active job' : 'No active job'}`}
         rightAction={
           <TouchableOpacity
             style={styles.headerRefreshBtn}
@@ -173,6 +176,8 @@ export const JobsTabScreen: React.FC = () => {
             return (
               <TouchableOpacity
                 key={tab.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
                 onPress={() => setActiveTab(tab.key)}
                 style={[styles.tabChip, isActive && styles.tabChipActive]}
                 activeOpacity={0.75}
@@ -227,7 +232,7 @@ export const JobsTabScreen: React.FC = () => {
         ListEmptyComponent={
           <EmptyState
             icon="briefcase-outline"
-            title={`No ${activeTab} Jobs`}
+            title={activeTab === 'All' ? 'No bookings yet' : `No ${activeTab.toLowerCase()} bookings`}
             description={
               activeTab === 'Requests'
                 ? 'No pending service requests right now. Stay online to receive instant bookings nearby.'
@@ -272,8 +277,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 3,
-    borderRadius: borderRadius.full,
+    minHeight: 44,
+    paddingVertical: spacing.sm,
+    borderRadius: borderRadius.md,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: colors.border,
@@ -317,7 +323,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   listContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
 });

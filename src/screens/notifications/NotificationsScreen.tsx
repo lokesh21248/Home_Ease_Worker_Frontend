@@ -52,7 +52,7 @@ export const NotificationsScreen: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Top Header */}
       <CustomHeader
         title="Notifications"
@@ -87,6 +87,8 @@ export const NotificationsScreen: React.FC = () => {
           return (
             <TouchableOpacity
               key={tab.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
               onPress={() => setActiveFilter(tab.key as any)}
               style={[styles.filterChip, isActive && styles.filterChipActive]}
               activeOpacity={0.75}
@@ -113,7 +115,7 @@ export const NotificationsScreen: React.FC = () => {
         ListEmptyComponent={
           <EmptyState
             icon="notifications-off-outline"
-            title="No Notifications"
+            title="No notifications yet"
             description="You don't have any notifications in this category yet."
           />
         }
@@ -147,7 +149,8 @@ const styles = StyleSheet.create({
   },
   filterChip: {
     paddingHorizontal: spacing.md,
-    paddingVertical: 6,
+    minHeight: 44,
+    paddingVertical: 8,
     borderRadius: borderRadius.full,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -167,7 +170,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   listContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
 });

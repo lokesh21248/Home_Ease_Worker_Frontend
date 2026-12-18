@@ -35,9 +35,9 @@ export const IncomingJobBottomSheet: React.FC<IncomingJobBottomSheetProps> = ({
 
   if (!job) return null;
 
-  const payout = job.netPayout || job.price || 0;
-  const distance = job.location?.distanceKm ? `${job.location.distanceKm} km` : '2.4 km';
-  const eta = job.estimatedArrivalMinutes ? `${job.estimatedArrivalMinutes} mins` : '12 mins';
+  const payout = job.netPayout ?? job.price;
+  const distance = job.location?.distanceKm ? `${job.location.distanceKm} km` : '—';
+  const eta = job.estimatedArrivalMinutes ? `${job.estimatedArrivalMinutes} mins` : '—';
 
   return (
     <BottomSheet
@@ -62,7 +62,7 @@ export const IncomingJobBottomSheet: React.FC<IncomingJobBottomSheetProps> = ({
         <View style={styles.topRow}>
           <View style={styles.tag}>
             <Zap size={14} color={colors.primary} />
-            <Text style={styles.tagText}>NEW INSTANT DISPATCH</Text>
+            <Text style={styles.tagText}>{job.bookingType === 'SCHEDULED' ? 'Scheduled booking' : job.bookingType === 'INSTANT' ? 'Instant booking' : 'New booking'}</Text>
           </View>
 
           <View style={styles.payoutBadge}>

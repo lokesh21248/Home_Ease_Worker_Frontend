@@ -32,7 +32,7 @@ export const SettingsScreen: React.FC = () => {
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
         title="Settings & Preferences"
         subtitle="Customise partner application behavior"
@@ -167,7 +167,7 @@ export const SettingsScreen: React.FC = () => {
 
       {/* Privacy Policy Modal */}
       <Modal visible={isPrivacyModalOpen} animationType="slide">
-        <SafeAreaView style={styles.modalView} edges={['top']}>
+        <SafeAreaView style={styles.modalView} edges={['top', 'bottom']}>
           <CustomHeader
             title="Privacy Policy"
             showBack
@@ -196,7 +196,7 @@ export const SettingsScreen: React.FC = () => {
 
       {/* Terms Modal */}
       <Modal visible={isTermsModalOpen} animationType="slide">
-        <SafeAreaView style={styles.modalView} edges={['top']}>
+        <SafeAreaView style={styles.modalView} edges={['top', 'bottom']}>
           <CustomHeader
             title="Terms of Service"
             showBack
@@ -226,14 +226,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   card: {
     marginBottom: spacing.md,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: spacing.md,

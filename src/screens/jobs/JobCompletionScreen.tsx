@@ -164,7 +164,7 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Top Header */}
       <CustomHeader
         title="Job Completion"
@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   payoutRibbon: {
@@ -509,7 +509,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '700',
     color: colors.textPrimary,
   },
@@ -820,7 +820,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: spacing.sm + 2,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.background,
     borderRadius: borderRadius.md,
     borderWidth: 1,
     borderColor: colors.border,

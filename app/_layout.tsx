@@ -38,7 +38,7 @@ function RootLayoutContent() {
 
   const handleReject = (job: Job) => {
     const bookingId = resolveBookingUuid(job.bookingId, job.id);
-    rejectJob(bookingId);
+    return rejectJob(bookingId);
   };
 
   return (
@@ -103,6 +103,6 @@ const styles = StyleSheet.create({
   },
   root: {
     flex: 1,
-    backgroundColor: '#F4F7FC',
+    backgroundColor: '#F5F7FB',
   },
 });

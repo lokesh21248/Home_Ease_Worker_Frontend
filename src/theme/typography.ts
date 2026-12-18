@@ -7,8 +7,8 @@ const systemFont = Platform.select({
 });
 
 export const fontSize = {
-  xs: 11,
-  sm: 13,
+  xs: 12,
+  sm: 14,
   md: 15,
   lg: 18,
   xl: 22,
@@ -52,14 +52,14 @@ export const typography: TypographyTokens = {
   fontFamily,
   h1: {
     fontFamily: systemFont,
-    fontSize: 28,
+    fontSize: 30,
     fontWeight: '800',
     lineHeight: 34,
     letterSpacing: -0.5,
   },
   h2: {
     fontFamily: systemFont,
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '700',
     lineHeight: 28,
     letterSpacing: -0.3,

@@ -29,9 +29,9 @@ export const BookingRequestCard: React.FC<BookingRequestCardProps> = ({
 }) => {
   const serviceName = job.serviceName || 'Home Service';
   const customerLocation = job.location?.address || job.location?.city || 'Customer Location';
-  const distanceText = job.location?.distanceKm ? `${job.location.distanceKm} km away` : 'Nearby';
-  const payoutAmount = job.netPayout || job.price || 0;
-  const isInstant = job.bookingType === 'INSTANT' || !job.bookingType;
+  const distanceText = job.location?.distanceKm ? `${job.location.distanceKm} km away` : 'Distance unavailable';
+  const payoutAmount = job.netPayout ?? job.price;
+  const isInstant = job.bookingType === 'INSTANT';
 
   return (
     <View style={[styles.card, style]}>
@@ -44,11 +44,11 @@ export const BookingRequestCard: React.FC<BookingRequestCardProps> = ({
             <Calendar size={12} color={colors.primary} />
           )}
           <Text style={styles.tagText}>
-            {isInstant ? 'INSTANT DISPATCH' : 'SCHEDULED REQUEST'}
+            {isInstant ? 'Instant booking' : job.bookingType === 'SCHEDULED' ? 'Scheduled booking' : 'New booking'}
           </Text>
         </View>
 
-        <Text style={styles.payoutText}>Payout ₹{payoutAmount}</Text>
+        <Text style={styles.payoutText}>{payoutAmount != null ? `Payout ₹${payoutAmount}` : 'Payout unavailable'}</Text>
       </View>
 
       {/* Title & Customer */}
@@ -73,14 +73,14 @@ export const BookingRequestCard: React.FC<BookingRequestCardProps> = ({
           <View style={styles.metaPill}>
             <Clock size={12} color={colors.textSecondary} />
             <Text style={styles.metaDetailText}>
-              {job.scheduledTime || 'Immediate'} · {job.estimatedDuration || '1 hour'}
+              {job.bookingType === 'SCHEDULED' ? [job.scheduledDate, job.scheduledTime].filter(Boolean).join(' · ') || 'Time unavailable' : isInstant ? 'As soon as possible' : 'Time unavailable'} · {job.estimatedDuration || 'Duration unavailable'}
               {job.workerBufferMinutes ? ` (+${job.workerBufferMinutes}m buffer)` : ''}
             </Text>
           </View>
 
           <View style={styles.metaPill}>
             <CreditCard size={12} color={colors.textSecondary} />
-            <Text style={styles.metaDetailText}>{job.paymentMode || 'Online'}</Text>
+            <Text style={styles.metaDetailText}>{job.paymentMode || 'Payment mode unavailable'}</Text>
           </View>
         </View>
 
@@ -100,6 +100,9 @@ export const BookingRequestCard: React.FC<BookingRequestCardProps> = ({
       <View style={styles.actionRow}>
         <TouchableOpacity
           style={styles.declineBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Decline booking"
+          disabled={isAccepting}
           onPress={() => onReject(job)}
           activeOpacity={0.8}
         >
@@ -108,6 +111,9 @@ export const BookingRequestCard: React.FC<BookingRequestCardProps> = ({
 
         <TouchableOpacity
           style={[styles.acceptBtn, isAccepting && styles.btnDisabled]}
+          accessibilityRole="button"
+          accessibilityLabel="Accept booking"
+          accessibilityState={{ disabled: isAccepting, busy: isAccepting }}
           onPress={() => onAccept(job)}
           activeOpacity={0.85}
           disabled={isAccepting}
@@ -159,8 +165,8 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   serviceTitle: {
-    fontSize: typography.fontSize.md,
-    fontFamily: typography.fontFamily.bold,
+    fontSize: 19,
+    fontWeight: '700',
     color: colors.textPrimary,
     marginTop: spacing.xs,
   },
@@ -219,7 +225,7 @@ const styles = StyleSheet.create({
   },
   declineBtn: {
     flex: 1,
-    height: 44,
+    minHeight: 48,
     borderRadius: borderRadius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -234,7 +240,7 @@ const styles = StyleSheet.create({
   },
   acceptBtn: {
     flex: 2,
-    height: 44,
+    minHeight: 48,
     borderRadius: borderRadius.md,
     backgroundColor: colors.primary,
     flexDirection: 'row',

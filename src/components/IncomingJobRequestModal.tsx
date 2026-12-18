@@ -7,6 +7,7 @@ import {
   Animated,
   ScrollView,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
 import { borderRadius, shadows, spacing } from '../theme/spacing';
@@ -18,8 +19,8 @@ import { alertFeedbackService } from '../services/alertFeedbackService';
 interface IncomingJobRequestModalProps {
   visible: boolean;
   job: Job | null;
-  onAccept: (job: Job) => void;
-  onReject: (job: Job) => void;
+  onAccept: (job: Job) => void | Promise<void>;
+  onReject: (job: Job) => void | Promise<void>;
   countdownSeconds?: number;
 }
 
@@ -30,18 +31,42 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
   onReject,
   countdownSeconds = 20,
 }) => {
+  const insets = useSafeAreaInsets();
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const remainingRef = useRef(countdownSeconds);
   const [timeLeft, setTimeLeft] = useState<number>(countdownSeconds);
   const timerRef = useRef<any>(null);
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
-  // Reset countdown and trigger sound/vibration feedback whenever a new request opens
+  const jobKey = job?.bookingId || job?.id;
+  const jobRef = useRef(job);
+  const rejectRef = useRef(onReject);
+  jobRef.current = job;
+  rejectRef.current = onReject;
+
+  const respond = async (accept: boolean) => {
+    if (!jobRef.current || pendingRef.current) return;
+    pendingRef.current = true;
+    setPending(true);
+    try {
+      await (accept ? onAccept(jobRef.current) : onReject(jobRef.current));
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+    }
+  };
+
+  // Reset countdown only when a different request opens, not on store refresh.
   useEffect(() => {
-    if (visible && job) {
+    let pulse: Animated.CompositeAnimation | undefined;
+    if (visible && jobKey) {
+      remainingRef.current = countdownSeconds;
       setTimeLeft(countdownSeconds);
       alertFeedbackService.playJobAlertFeedback();
 
       // Pulsing alert animation
-      Animated.loop(
+      pulse = Animated.loop(
         Animated.sequence([
           Animated.timing(pulseAnim, {
             toValue: 1.15,
@@ -54,19 +79,22 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
             useNativeDriver: true,
           }),
         ])
-      ).start();
+      );
+      pulse.start();
 
       if (timerRef.current) clearInterval(timerRef.current);
 
       timerRef.current = setInterval(() => {
-        setTimeLeft((prev) => {
-          if (prev <= 1) {
-            clearInterval(timerRef.current);
-            onReject(job);
-            return 0;
+        if (pendingRef.current) return;
+        remainingRef.current = Math.max(0, remainingRef.current - 1);
+        setTimeLeft(remainingRef.current);
+        if (remainingRef.current === 0) {
+          clearInterval(timerRef.current);
+          const expiringJob = jobRef.current;
+          if (expiringJob && (expiringJob.bookingId || expiringJob.id) === jobKey) {
+            void rejectRef.current(expiringJob);
           }
-          return prev - 1;
-        });
+        }
       }, 1000);
     } else {
       if (timerRef.current) clearInterval(timerRef.current);
@@ -74,8 +102,12 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      pulse?.stop();
+      pulseAnim.setValue(1);
     };
-  }, [visible, job]);
+  }, [visible, jobKey, countdownSeconds, pulseAnim]);
+
+
 
   if (!visible || !job) {
     return null;
@@ -83,7 +115,7 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
 
   const progress = Math.max(0, Math.min(1, timeLeft / countdownSeconds));
   const isUrgent = timeLeft <= 10;
-  const payoutAmount = job.netPayout || job.price || 425;
+  const payoutAmount = job.netPayout ?? job.price;
 
   return (
     <Modal
@@ -110,7 +142,7 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
           <ScrollView
             bounces={false}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.sheetContent}
+            contentContainerStyle={[styles.sheetContent, { paddingBottom: Math.max(insets.bottom, spacing.xl) }]}
           >
             {/* Header with Countdown Clock */}
             <View style={styles.headerRow}>
@@ -124,7 +156,7 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
                     },
                   ]}
                 />
-                <Text style={styles.alertTitle}>NEW SERVICE ORDER</Text>
+                <Text style={styles.alertTitle}>{job.bookingType === 'INSTANT' ? 'Instant booking' : job.bookingType === 'SCHEDULED' ? 'Scheduled booking' : 'New booking'}</Text>
               </View>
 
               {/* Countdown Pill */}
@@ -154,7 +186,7 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
             <View style={styles.titleSection}>
               <Text style={styles.serviceName}>{job.serviceName}</Text>
               <Text style={styles.orderNumber}>
-                Order #{job.jobId} • {job.category || 'Home Service'}
+                Booking #{job.jobId}
               </Text>
             </View>
 
@@ -162,9 +194,9 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
             <View style={styles.payoutCard}>
               <View>
                 <Text style={styles.payoutLabel}>Estimated Partner Earning</Text>
-                <Text style={styles.payoutSubtext}>Direct bank payout after completion</Text>
+                <Text style={styles.payoutSubtext}>Estimated from booking details</Text>
               </View>
-              <Text style={styles.payoutValue}>₹{payoutAmount}</Text>
+              <Text style={styles.payoutValue}>{payoutAmount != null ? `₹${payoutAmount}` : 'Not available'}</Text>
             </View>
 
             {/* Key Distance, ETA & Duration Metrics */}
@@ -172,7 +204,7 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
               <View style={styles.metricItem}>
                 <Ionicons name="location-outline" size={18} color={colors.primary} />
                 <Text style={styles.metricValue}>
-                  {job.location?.distanceKm ? `${job.location.distanceKm} km` : '2.4 km'}
+                  {job.location?.distanceKm != null && job.location.distanceKm > 0 ? `${job.location.distanceKm} km` : '—'}
                 </Text>
                 <Text style={styles.metricLabel}>Distance</Text>
               </View>
@@ -182,7 +214,7 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
               <View style={styles.metricItem}>
                 <Ionicons name="navigate-outline" size={18} color={colors.primary} />
                 <Text style={styles.metricValue}>
-                  {job.estimatedArrivalMinutes ? `${job.estimatedArrivalMinutes} mins` : '12 mins'}
+                  {job.estimatedArrivalMinutes ? `${job.estimatedArrivalMinutes} mins` : '—'}
                 </Text>
                 <Text style={styles.metricLabel}>Est. Travel</Text>
               </View>
@@ -191,9 +223,9 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
 
               <View style={styles.metricItem}>
                 <Ionicons name="hourglass-outline" size={18} color={colors.primary} />
-                <Text style={styles.metricValue}>{job.estimatedDuration || '1 hour'}</Text>
+                <Text style={styles.metricValue}>{job.estimatedDuration || '—'}</Text>
                 <Text style={styles.metricLabel}>
-                  {job.scheduledTime && job.scheduledTime !== 'Immediate' ? job.scheduledTime : 'Confirmed'}
+                  {job.bookingType === 'SCHEDULED' ? job.scheduledTime || 'Time unavailable' : 'Duration'}
                 </Text>
               </View>
             </View>
@@ -224,7 +256,7 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
                     {job.customer?.name || 'Customer'}
                   </Text>
                   <Text style={styles.customerArea} numberOfLines={1}>
-                    {job.location?.landmark || job.location?.city || 'Madhapur, Hyderabad'}
+                    {job.location?.landmark || job.location?.city || 'Area unavailable'}
                   </Text>
                 </View>
               </View>
@@ -249,16 +281,19 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
             {/* Accept / Decline Action Buttons */}
             <View style={styles.actionButtonsCol}>
               <PrimaryButton
-                title={`Accept Order (${timeLeft}s)`}
+                title={`Accept booking (${timeLeft}s)`}
+                loading={pending}
+                disabled={timeLeft === 0}
                 size="lg"
                 icon={<Ionicons name="checkmark-circle" size={20} color="#FFFFFF" />}
-                onPress={() => onAccept(job)}
+                onPress={() => void respond(true)}
               />
 
               <SecondaryButton
                 title="Decline Request"
                 size="md"
-                onPress={() => onReject(job)}
+                disabled={pending || timeLeft === 0}
+                onPress={() => void respond(false)}
                 style={{ marginTop: spacing.sm }}
               />
             </View>

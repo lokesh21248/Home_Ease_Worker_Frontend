@@ -57,7 +57,7 @@ export const WalletScreen: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Top Header */}
       <CustomHeader
         title="Partner Wallet"
@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   balanceCard: {
@@ -296,7 +296,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   balanceAmount: {
-    fontSize: 34,
+    fontSize: 40,
     fontWeight: '900',
     color: '#FFFFFF',
     marginTop: 2,
@@ -304,8 +304,9 @@ const styles = StyleSheet.create({
   withdrawBtn: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs + 3,
-    borderRadius: borderRadius.full,
+    paddingVertical: spacing.sm,
+    minHeight: 44,
+    borderRadius: borderRadius.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -387,7 +388,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '700',
     color: colors.textPrimary,
   },

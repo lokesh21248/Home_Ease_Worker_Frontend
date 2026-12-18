@@ -36,7 +36,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
       </View>
 
       {actionText && onAction ? (
-        <TouchableOpacity activeOpacity={0.7} onPress={onAction} style={styles.actionBtn}>
+        <TouchableOpacity activeOpacity={0.7} onPress={onAction} accessibilityRole="button" style={styles.actionBtn}>
           <Text style={styles.actionText}>{actionText}</Text>
           <Ionicons name="chevron-forward" size={14} color={colors.primary} />
         </TouchableOpacity>
@@ -60,13 +60,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: {
-    fontSize: 17,
+    fontSize: 19,
     fontWeight: '700',
     color: colors.textPrimary,
     letterSpacing: -0.3,
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 13,
     color: colors.textSecondary,
     marginTop: 2,
   },
@@ -85,6 +85,7 @@ const styles = StyleSheet.create({
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 44,
     paddingVertical: 4,
     paddingLeft: spacing.sm,
   },

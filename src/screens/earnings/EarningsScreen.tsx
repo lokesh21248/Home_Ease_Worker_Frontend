@@ -43,8 +43,8 @@ export const EarningsScreen: React.FC = () => {
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Top Header */}
       <CustomHeader
-        title="Earnings & Analytics"
-        subtitle="Manage Services • Grow Your Earnings"
+        title="Earnings"
+        subtitle="Your payout and performance"
         rightAction={
           <TouchableOpacity
             style={styles.walletHeaderBtn}
@@ -128,7 +128,7 @@ export const EarningsScreen: React.FC = () => {
           <View style={styles.chartContainer}>
             <View style={styles.barsRow}>
               {currentData.chartBars.map((bar, index) => {
-                const heightPercentage = Math.max(12, Math.round((bar.amount / maxAmount) * 100));
+                const heightPercentage = Math.max(0, Math.round((bar.amount / maxAmount) * 100));
 
                 return (
                   <View key={index} style={styles.barColumn}>
@@ -154,8 +154,8 @@ export const EarningsScreen: React.FC = () => {
 
         {/* Service Category Breakdown Card */}
         <PremiumCard style={styles.card}>
-          <Text style={styles.cardTitle}>Trade Revenue Breakdown</Text>
-          <Text style={styles.cardSubtitle}>Contribution across your service categories</Text>
+          <Text style={styles.cardTitle}>Earnings by service</Text>
+          <Text style={styles.cardSubtitle}>Revenue for the selected period</Text>
 
           {/* Segmented Progress Bar */}
           <View style={styles.segmentedBar}>
@@ -243,7 +243,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   walletHeaderBtn: {
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   heroAmount: {
-    fontSize: 34,
+    fontSize: 40,
     fontWeight: '900',
     color: '#FFFFFF',
     marginVertical: 4,
@@ -355,7 +355,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 18,
     fontWeight: '700',
     color: colors.textPrimary,
   },

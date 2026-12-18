@@ -275,7 +275,7 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
     .toUpperCase();
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
         title="Navigation"
         subtitle={`To ${job.customer.name}'s location`}
@@ -372,7 +372,6 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
       </View>
 
       <View style={styles.bottomCard}>
-        <View style={styles.dragPill} />
 
         <View style={styles.statusPillRow}>
           <View style={[styles.statusPill, { backgroundColor: '#F3F4F6' }]}>
@@ -434,7 +433,7 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
         </View>
 
         <PrimaryButton
-          title={isArriving ? 'Confirming arrival...' : 'I have arrived - notify customer'}
+          title={isArriving ? 'Confirming arrival...' : 'I have arrived'}
           size="lg"
           fullWidth
           loading={isArriving}
@@ -479,7 +478,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: colors.secondary,
+    backgroundColor: colors.primaryDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -492,8 +491,8 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   turnInstruction: {
-    fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.85)',
+    fontSize: 14,
+    color: '#FFFFFF',
     marginTop: 1,
   },
   speedPill: {

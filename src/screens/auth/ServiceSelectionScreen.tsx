@@ -198,7 +198,7 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
         title="Select Services"
         subtitle={
@@ -466,16 +466,16 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: '#155EEF',
+    backgroundColor: colors.primary,
   },
   scrollContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
   headerNotice: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EFF4FF',
+    backgroundColor: colors.primarySoft,
     padding: spacing.md,
     borderRadius: borderRadius.md,
     borderWidth: 1,
@@ -486,14 +486,14 @@ const styles = StyleSheet.create({
   headerNoticeText: {
     flex: 1,
     fontSize: 12,
-    color: '#101B35',
+    color: colors.textPrimary,
     lineHeight: 17,
     fontWeight: '500',
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     borderRadius: borderRadius.lg,
@@ -519,7 +519,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   counterBadge: {
-    backgroundColor: '#EFF4FF',
+    backgroundColor: colors.primarySoft,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: borderRadius.full,
@@ -527,7 +527,7 @@ const styles = StyleSheet.create({
   counterBadgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#155EEF',
+    color: colors.primary,
   },
   emptyState: {
     paddingVertical: 40,
@@ -535,7 +535,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.background,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
     borderColor: '#E2E8F0',
@@ -566,7 +566,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#155EEF',
+    backgroundColor: colors.primary,
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: borderRadius.md,
@@ -578,13 +578,13 @@ const styles = StyleSheet.create({
   },
   clearSearchButton: {
     marginTop: 4,
-    backgroundColor: '#EFF4FF',
+    backgroundColor: colors.primarySoft,
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: borderRadius.md,
   },
   clearSearchButtonText: {
-    color: '#155EEF',
+    color: colors.primary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -605,8 +605,8 @@ const styles = StyleSheet.create({
     ...shadows.sm,
   },
   serviceRowSelected: {
-    borderColor: '#155EEF',
-    backgroundColor: '#EFF4FF',
+    borderColor: colors.primary,
+    backgroundColor: colors.primarySoft,
   },
   serviceThumb: {
     width: 50,
@@ -618,12 +618,12 @@ const styles = StyleSheet.create({
     width: 50,
     height: 50,
     borderRadius: 14,
-    backgroundColor: '#EFF4FF',
+    backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconCircleSelected: {
-    backgroundColor: '#155EEF',
+    backgroundColor: colors.primary,
   },
   rowBody: {
     flex: 1,
@@ -639,8 +639,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   checkboxBoxSelected: {
-    borderColor: '#155EEF',
-    backgroundColor: '#155EEF',
+    borderColor: colors.primary,
+    backgroundColor: colors.primary,
   },
   serviceName: {
     fontSize: 16,
@@ -649,7 +649,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   serviceNameSelected: {
-    color: '#155EEF',
+    color: colors.primary,
   },
   serviceDesc: {
     fontSize: 13,
@@ -664,7 +664,7 @@ const styles = StyleSheet.create({
   priceText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#155EEF',
+    color: colors.primary,
   },
   durationText: {
     fontSize: 13,

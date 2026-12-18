@@ -28,7 +28,7 @@ export const JobRequestsScreen: React.FC = () => {
   const navigation = useNavigation();
   const { jobRequests, acceptJob, rejectJob, fetchJobRequests } = useApp();
 
-  const [activeFilter, setActiveFilter] = useState<'All' | 'Nearby' | 'High Pay'>('All');
+  const [activeFilter, setActiveFilter] = useState<'All' | 'Instant' | 'Scheduled'>('All');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   React.useEffect(() => {
@@ -49,8 +49,8 @@ export const JobRequestsScreen: React.FC = () => {
   };
 
   const filteredJobs = jobRequests.filter((job) => {
-    if (activeFilter === 'Nearby') return job.location.distanceKm <= 2.5;
-    if (activeFilter === 'High Pay') return job.price >= 1000;
+    if (activeFilter === 'Instant') return job.bookingType === 'INSTANT';
+    if (activeFilter === 'Scheduled') return job.bookingType === 'SCHEDULED';
     return true;
   });
 
@@ -90,10 +90,10 @@ export const JobRequestsScreen: React.FC = () => {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
-        title="Job Requests"
-        subtitle={`${jobRequests.length} active leads nearby`}
+        title="Booking requests"
+        subtitle={`${jobRequests.length} pending requests`}
         showBack
         onBack={() => safeGoBack(navigation, 'MainTabs', { screen: 'HomeTab' })}
         rightAction={
@@ -109,11 +109,13 @@ export const JobRequestsScreen: React.FC = () => {
 
       {/* Filter Tabs */}
       <View style={styles.filterRow}>
-        {(['All', 'Nearby', 'High Pay'] as const).map((filter) => {
+        {(['All', 'Instant', 'Scheduled'] as const).map((filter) => {
           const isActive = activeFilter === filter;
           return (
             <TouchableOpacity
               key={filter}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isActive }}
               onPress={() => {
                 alertFeedbackService.playTouchFeedback('light');
                 setActiveFilter(filter);
@@ -153,9 +155,9 @@ export const JobRequestsScreen: React.FC = () => {
         ListEmptyComponent={
           <EmptyState
             icon="checkmark-circle-outline"
-            title="All Caught Up!"
+            title="No requests to show"
             description="There are no pending requests right now. Keep your app online to receive automatic dispatches."
-            actionLabel="Check for New Leads"
+            actionLabel="Refresh requests"
             onAction={handleRefresh}
           />
         }
@@ -188,7 +190,8 @@ const styles = StyleSheet.create({
   },
   filterChip: {
     paddingHorizontal: spacing.md,
-    paddingVertical: 6,
+    minHeight: 44,
+    paddingVertical: 8,
     borderRadius: borderRadius.full,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
@@ -208,7 +211,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   listContent: {
-    padding: spacing.md,
+    padding: spacing.xl,
     paddingBottom: spacing.xxl,
   },
 });
