@@ -35,7 +35,7 @@ export function nextBackoffMs(attempt: number): number {
 }
 
 /**
- * Upload interval while travelling: every 5 s, moving or waiting (a partner held at a signal must stay live on the
+ * Upload interval while travelling: every 10 s, moving or waiting (a partner held at a signal must stay live on the
  * customer's map), tightening to 3 s within 300 m of the customer so the arrival check has fresh fixes.
  */
 export function uploadIntervalMs(distanceToDestinationM?: number | null): number {
@@ -45,9 +45,9 @@ export function uploadIntervalMs(distanceToDestinationM?: number | null): number
   return TRAVEL_UPLOAD_INTERVAL_MS;
 }
 
-export const TRAVEL_UPLOAD_INTERVAL_MS = 5_000;
+export const TRAVEL_UPLOAD_INTERVAL_MS = 10_000;
 export const NEAR_DESTINATION_INTERVAL_MS = 3_000;
-/** The OS delivers fixes slightly early or late; without slack a 5 s cadence silently becomes 6 s or more. */
+/** The OS delivers fixes slightly early or late; without slack the normal cadence silently drifts. */
 const UPLOAD_JITTER_MS = 400;
 
 export type UploadCause =

@@ -20,6 +20,16 @@
       "android": {
         "buildType": "apk"
       }
+    },
+    "railway-staging": {
+      "distribution": "internal",
+      "environment": "preview",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_HOMEEASE_DEPLOYMENT": "railway-staging"
+      }
     }
   },
   "submit": {

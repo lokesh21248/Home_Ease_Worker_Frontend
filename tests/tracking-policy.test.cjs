@@ -48,8 +48,8 @@ test('backoff doubles from 2 s and caps at 30 s', () => {
 });
 
 test('uploads every 5 s while travelling and every 3 s near the customer', () => {
-  assert.equal(uploadIntervalMs(null), 5_000);
-  assert.equal(uploadIntervalMs(301), 5_000);
+  assert.equal(uploadIntervalMs(null), 10_000);
+  assert.equal(uploadIntervalMs(301), 10_000);
   assert.equal(uploadIntervalMs(250), 3_000);           // almost there: arrival check needs fresh fixes
 });
 

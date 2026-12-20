@@ -2,7 +2,7 @@
  * TrackingLifecycleManager.ts - Worker App: live GPS broadcasting for ONE booking while the partner travels.
  *
  *  - Foreground watcher + Android foreground-service background task (expo-location / expo-task-manager).
- *  - Cadence (trackingPolicy.uploadIntervalMs): every 5 s while travelling, 3 s near the customer. The OS watchers
+ *  - Cadence (trackingPolicy.uploadIntervalMs): every 10 s while travelling, 3 s near the customer. The OS watchers
  *    use no distance filter, so a partner waiting at a signal keeps reporting; uploads are throttled here.
  *  - Rejected or missing fixes are shown to the partner (WEAK_GPS) rather than dropped silently.
  *  - Offline: keeps only the newest unsent fix and retries with exponential backoff (2 s -> 30 s).

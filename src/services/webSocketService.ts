@@ -5,7 +5,7 @@ import { apiClient, isJwtToken } from '../api/client';
 const getCandidateWebSocketUrls = (): string[] => {
   const candidates: string[] = [];
 
-  // 1. Env configured tracking ws url if present
+  // 1. Core STOMP URL (legacy environment name retained for compatibility)
   if (process.env.EXPO_PUBLIC_TRACKING_WS_URL) {
     const envUrl = process.env.EXPO_PUBLIC_TRACKING_WS_URL.trim();
     if (envUrl && !candidates.includes(envUrl)) {
@@ -23,10 +23,7 @@ const getCandidateWebSocketUrls = (): string[] => {
       candidates.push(standardEndpoint);
     }
   } catch {
-    const fallbackWs = 'wss://3-108-55-219.sslip.io/ws';
-    if (!candidates.includes(fallbackWs)) {
-      candidates.push(fallbackWs);
-    }
+    // Do not silently reconnect to a different deployment or leak a JWT to an old host.
   }
 
   return candidates;
@@ -67,6 +64,10 @@ class WebSocketService {
     }
 
     const candidates = getCandidateWebSocketUrls();
+    if (candidates.length === 0) {
+      console.warn('[WebSocketService] No valid Core WebSocket endpoint configured');
+      return;
+    }
     const wsUrl = candidates[this.endpointIndex % candidates.length];
     console.log(`[WebSocketService] Connecting to: ${wsUrl} (candidate ${(this.endpointIndex % candidates.length) + 1}/${candidates.length})`);
 
