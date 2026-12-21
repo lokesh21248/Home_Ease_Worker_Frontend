@@ -11,20 +11,18 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAppNavigation as useNavigation } from '../../navigation/useAppNavigation';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
-import { RootStackParamList } from '../../navigation/types';
 import { colors } from '../../theme/colors';
-import { borderRadius, shadows, spacing } from '../../theme/spacing';
-import { typography } from '../../theme/typography';
+import { spacing } from '../../theme/spacing';
 import { CustomHeader } from '../../components/CustomHeader';
 import { BookingCard } from '../../components/BookingCard';
 import { EmptyState } from '../../components/EmptyState';
 import { useApp } from '../../state/AppContext';
 import { resolveBookingUuid } from '../../utils/uuid';
 import { Job } from '../../types';
+import { addDaysToKey, scheduledDateKey, todayIstKey, summarizeWorkingHours } from '../../utils/schedule';
 
-type TabType = 'All' | 'Requests' | 'Active' | 'Scheduled' | 'Completed';
+type TabType = 'Upcoming' | 'Instant' | 'Completed' | 'All';
 
 export const JobsTabScreen: React.FC = () => {
   const navigation = useNavigation();
@@ -36,9 +34,11 @@ export const JobsTabScreen: React.FC = () => {
     rejectJob,
     fetchJobRequests,
     fetchSchedules,
+    weeklySchedule,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState<TabType>('All');
+  const [activeTab, setActiveTab] = useState<TabType>('Upcoming');
+  const [selectedDate, setSelectedDate] = useState('');
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   const handleRefresh = async () => {
@@ -53,9 +53,10 @@ export const JobsTabScreen: React.FC = () => {
     }
   };
 
-  const scheduledJobs = [...(activeJob ? [activeJob] : []), ...jobRequests].filter(
-    (j) => j.bookingType === 'SCHEDULED' || (j.scheduledDate && j.scheduledDate !== 'Today')
-  );
+  const isScheduled = (j: Job) => j.bookingType === 'SCHEDULED' || (!j.bookingType && !!j.scheduledAt);
+  const today = todayIstKey();
+  const dateOptions = Array.from({ length: 5 }, (_, i) => addDaysToKey(today, i));
+  const shift = summarizeWorkingHours(weeklySchedule);
 
   const getDedupedAllJobs = (): Job[] => {
     const seen = new Set<string>();
@@ -74,31 +75,18 @@ export const JobsTabScreen: React.FC = () => {
     return deduped;
   };
 
-  const getJobsList = (): Job[] => {
-    switch (activeTab) {
-      case 'Requests':
-        return jobRequests;
-      case 'Active':
-        return activeJob ? [activeJob] : [];
-      case 'Scheduled':
-        return scheduledJobs;
-      case 'Completed':
-        return completedJobs;
-      case 'All':
-      default:
-        return getDedupedAllJobs();
-    }
-  };
-
-  const jobsToDisplay = getJobsList();
-
+  const allJobs = getDedupedAllJobs();
+  const upcoming = allJobs.filter(j => isScheduled(j) && j.status !== 'completed' && j.status !== 'cancelled');
+  const instant = allJobs.filter(j => !isScheduled(j) && j.status !== 'completed' && j.status !== 'cancelled');
   const tabs: { key: TabType; label: string; count: number }[] = [
-    { key: 'All', label: 'All', count: getDedupedAllJobs().length },
-    { key: 'Requests', label: 'Requests', count: jobRequests.length },
-    { key: 'Active', label: 'Active', count: activeJob ? 1 : 0 },
-    { key: 'Scheduled', label: 'Scheduled', count: scheduledJobs.length },
+    { key: 'Upcoming', label: 'Upcoming', count: upcoming.length },
+    { key: 'Instant', label: 'Instant', count: instant.length },
     { key: 'Completed', label: 'Completed', count: completedJobs.length },
+    { key: 'All', label: 'All', count: allJobs.length },
   ];
+  const jobsToDisplay = activeTab === 'Upcoming'
+    ? upcoming.filter(j => !selectedDate || scheduledDateKey(j.scheduledAt) === selectedDate)
+    : activeTab === 'Instant' ? instant : activeTab === 'Completed' ? completedJobs : allJobs;
 
   const handleJobPress = (item: Job) => {
     const isOngoing =
@@ -148,15 +136,16 @@ export const JobsTabScreen: React.FC = () => {
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Top Header */}
       <CustomHeader
-        title="Jobs & Bookings"
-        subtitle={`${jobRequests.length} pending • ${activeJob ? '1 active job' : 'Available for orders'}`}
+        title="My Jobs & Schedule"
+        subtitle={activeJob ? '1 active job' : `${jobRequests.length} pending requests`}
         rightAction={
           <TouchableOpacity
             style={styles.headerRefreshBtn}
-            onPress={handleRefresh}
+            onPress={() => navigation.navigate('MainTabs', { screen: 'SlotsTab' })}
+            accessibilityLabel="Open full schedule"
             activeOpacity={0.7}
           >
-            <Ionicons name="reload-outline" size={18} color={colors.primary} />
+            <Ionicons name="calendar-outline" size={21} color={colors.primary} />
           </TouchableOpacity>
         }
       />
@@ -173,7 +162,9 @@ export const JobsTabScreen: React.FC = () => {
             return (
               <TouchableOpacity
                 key={tab.key}
-                onPress={() => setActiveTab(tab.key)}
+                onPress={() => { setActiveTab(tab.key); setSelectedDate(''); }}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
                 style={[styles.tabChip, isActive && styles.tabChipActive]}
                 activeOpacity={0.75}
               >
@@ -200,6 +191,23 @@ export const JobsTabScreen: React.FC = () => {
           })}
         </ScrollView>
       </View>
+
+      {activeTab === 'Upcoming' && (
+        <View style={styles.schedulePanel}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateRow}>
+            {['', ...dateOptions].map((date, i) => (
+              <TouchableOpacity key={date || 'all'} style={[styles.dateChip, selectedDate === date && styles.dateSelected]}
+                onPress={() => setSelectedDate(date)} accessibilityRole="button" accessibilityState={{ selected: selectedDate === date }}>
+                <Text style={[styles.dateLabel, selectedDate === date && styles.dateLabelSelected]}>
+                  {i === 0 ? 'All dates' : i === 1 ? 'Today' : i === 2 ? 'Tomorrow' : new Date(date + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' })}
+                </Text>
+                {date ? <Text style={styles.dateNumber}>{date.slice(8)}/{date.slice(5, 7)}</Text> : null}
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          {shift ? <View style={styles.shiftRow}><Ionicons name="time-outline" size={16} color={colors.primary} /><Text style={styles.shiftText}>{shift}</Text></View> : null}
+        </View>
+      )}
 
       {/* Main Jobs List */}
       <FlatList
@@ -228,15 +236,10 @@ export const JobsTabScreen: React.FC = () => {
           <EmptyState
             icon="briefcase-outline"
             title={`No ${activeTab} Jobs`}
-            description={
-              activeTab === 'Requests'
-                ? 'No pending service requests right now. Stay online to receive instant bookings nearby.'
-                : activeTab === 'Active'
-                  ? 'No service job currently in progress. Accept an incoming request to start.'
-                  : `You currently do not have any bookings under "${activeTab}".`
-            }
-            actionLabel={activeTab === 'Requests' ? 'Refresh Requests' : undefined}
-            onAction={activeTab === 'Requests' ? handleRefresh : undefined}
+            description={activeTab === 'Upcoming' ? 'No scheduled jobs for this selection. Open the calendar for your full schedule.' :
+              activeTab === 'Instant' ? 'No instant jobs right now. Stay online to receive requests.' : 'No bookings in this view.'}
+            actionLabel="Refresh jobs"
+            onAction={handleRefresh}
           />
         }
       />
@@ -273,10 +276,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 3,
-    borderRadius: borderRadius.full,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    minHeight: 44,
+    backgroundColor: colors.surfaceAlt,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.surfaceAlt,
   },
   tabChipActive: {
     backgroundColor: colors.primary,
@@ -316,6 +320,15 @@ const styles = StyleSheet.create({
   tabBadgeTextInactive: {
     color: colors.primary,
   },
+  schedulePanel: { backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border },
+  dateRow: { paddingHorizontal: spacing.md, paddingVertical: 8, gap: 6 },
+  dateChip: { minWidth: 66, minHeight: 54, paddingHorizontal: 9, paddingVertical: 8, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
+  dateSelected: { backgroundColor: colors.primaryLight },
+  dateLabel: { fontSize: 13, color: colors.textSecondary, fontWeight: '600' },
+  dateLabelSelected: { color: colors.primary, fontWeight: '700' },
+  dateNumber: { fontSize: 11, color: colors.textSecondary, marginTop: 3 },
+  shiftRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingBottom: 10, gap: 7 },
+  shiftText: { flex: 1, color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
   listContent: {
     padding: spacing.md,
     paddingBottom: spacing.xxl,

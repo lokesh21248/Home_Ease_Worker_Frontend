@@ -218,9 +218,9 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
-        title="Document Verification"
+        title="KYC & Partner Setup"
         subtitle={isOnboarding ? 'Step 3 of 5 • KYC & Licenses' : 'Manage KYC & Credentials'}
         showBack
         onBack={() =>
@@ -233,8 +233,9 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
       />
 
       {isOnboarding ? (
-        <View style={styles.progressBarContainer}>
-          <View style={[styles.progressFill, { width: '60%' }]} />
+        <View style={styles.progressCard}>
+          <View style={styles.progressHeader}><Text style={styles.progressLabel}>Step 3 of 5 · KYC & verification</Text><Text style={styles.progressPercent}>60%</Text></View>
+          <View style={styles.progressBarContainer}><View style={[styles.progressFill, { width: '60%' }]} /></View>
         </View>
       ) : null}
 
@@ -250,7 +251,7 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
           <View style={styles.infoTextWrapper}>
             <Text style={styles.infoBannerTitle}>Government KYC Verification</Text>
             <Text style={styles.infoBannerSub}>
-              Approved documents earn you the Verified Pro badge and enable IMPS bank withdrawals.
+              Upload your documents for review. Verification status is updated after approval.
             </Text>
           </View>
         </View>
@@ -379,12 +380,18 @@ export const DocumentUploadScreen: React.FC<Props> = ({ navigation, route }) => 
 };
 
 const styles = StyleSheet.create({
+  progressCard: { marginHorizontal: 16, marginTop: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12 },
+  progressHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  progressLabel: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.textPrimary },
+  progressPercent: { fontSize: 13, fontWeight: '700', color: colors.primary },
   container: {
     flex: 1,
     backgroundColor: colors.background,
   },
   progressBarContainer: {
-    height: 3,
+    height: 7,
+    borderRadius: 4,
+    overflow: 'hidden',
     backgroundColor: colors.border,
     width: '100%',
   },

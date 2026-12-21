@@ -12,6 +12,7 @@ import {
   Animated,
   Linking,
 } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -130,9 +131,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // Live Stopwatch timer
   const [secondsElapsed, setSecondsElapsed] = useState<number>(0);
-  const [isTimerRunning, setIsTimerRunning] = useState<boolean>(
-    currentJob?.status === 'started'
-  );
+  const [clockMs, setClockMs] = useState<number | null>(null);
 
   // 4-Digit Doorstep Security PIN Verification
   const [isPinModalOpen, setIsPinModalOpen] = useState<boolean>(false);
@@ -190,23 +189,33 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   // Service checklist items
-  const [checklist, setChecklist] = useState([
-    { id: 1, title: 'Identity & Safety Verification', done: false },
-    { id: 2, title: 'Pre-service Inspection & Photo capture', done: false },
-    { id: 3, title: 'Deep Service Execution & Treatment', done: false },
-    { id: 4, title: 'Post-service Area Cleanup & Polish', done: false },
-    { id: 5, title: 'Customer Satisfaction Review & Sign-off', done: false },
-  ]);
+  const [checklist, setChecklist] = useState<{ id: number; title: string; done: boolean }[]>([]);
+  const tasksKey = JSON.stringify(currentJob?.includedTasks || []);
+  useEffect(() => {
+    const tasks: string[] = JSON.parse(tasksKey);
+    setChecklist(tasks.filter(t => typeof t === 'string' && t.trim()).map((title, id) => ({ id, title, done: false })));
+  }, [resolvedBookingId, tasksKey]);
+
+  const confirmedMinutes = Number(currentJob?.confirmedDurationMinutes ?? currentJob?.durationMinutes ?? 0) + Number(currentJob?.extendedDurationMinutes ?? 0);
+  const startedAt = currentJob?.startedAt || currentJob?.timeline?.startedAt;
+  const startMs = startedAt && /^\d{4}-\d{2}-\d{2}T/.test(startedAt) ? Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(startedAt) ? startedAt : startedAt + '+05:30') : NaN;
+  const remainingSeconds = clockMs !== null && Number.isFinite(startMs) && confirmedMinutes > 0
+    ? Math.max(0, Math.min(confirmedMinutes * 60, Math.ceil((startMs + confirmedMinutes * 60000 - clockMs) / 1000))) : null;
+  const progress = remainingSeconds === null ? 0 : remainingSeconds / (confirmedMinutes * 60);
+
 
   useEffect(() => {
     let interval: any;
-    if (isTimerRunning) {
+    setSecondsElapsed(0);
+    if (currentJob?.status === 'started') {
+      setClockMs(Date.now());
       interval = setInterval(() => {
+        setClockMs(Date.now());
         setSecondsElapsed((prev) => prev + 1);
       }, 1000);
     }
     return () => clearInterval(interval);
-  }, [isTimerRunning]);
+  }, [currentJob?.status, resolvedBookingId]);
 
   const formatTimer = (totalSeconds: number) => {
     const hrs = Math.floor(totalSeconds / 3600);
@@ -250,7 +259,6 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
       );
       const res = await verifyJobPin(activeBookingId, fullPin);
       if (res.success) {
-        setIsTimerRunning(true);
         setIsPinModalOpen(false);
         setPinDigits(['', '', '', '']);
         Alert.alert('Service started', res.message || 'PIN verified. You can begin the service.');
@@ -316,7 +324,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
 
   if (!currentJob) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <CustomHeader
           title="Active Job"
           showBack
@@ -334,17 +342,36 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
-        title="Current booking"
-        subtitle={currentJob.serviceName}
+        rightAction={currentJob.status === 'started' ? <TouchableOpacity accessibilityRole="button" accessibilityLabel="Emergency assistance" style={styles.safetyAction} onPress={() => Alert.alert('Emergency call', 'Call emergency services on 112?', [{ text: 'Cancel', style: 'cancel' }, { text: 'Call 112', onPress: () => Linking.openURL('tel:112').catch(() => Alert.alert('Call unavailable')) }])}><Ionicons name="warning-outline" size={18} color={colors.danger} /><Text style={styles.safetyLabel}>SOS</Text></TouchableOpacity> : undefined}
+        title={currentJob.status === 'started' ? 'Job in progress' : 'Current booking'}
+        subtitle={`${currentJob.jobId} · ${currentJob.serviceName}`}
         showBack
         onBack={() => navigation.navigate('MainTabs', { screen: 'HomeTab' })}
       />
 
       <ScrollView contentContainerStyle={styles.focusScroll} showsVerticalScrollIndicator={false}>
         {/* Each server-confirmed booking stage has one clear next action. */}
-        <View style={styles.stageHero}>
+        {currentJob.status === 'started' ? (
+          <PremiumCard style={styles.progressHero}>
+            <Text style={styles.progressService}>{currentJob.serviceName}</Text>
+            <View style={styles.timerRing}>
+              <Svg width={190} height={190} viewBox="0 0 190 190">
+                <Circle cx={95} cy={95} r={82} stroke={colors.border} strokeWidth={12} fill="none" />
+                {remainingSeconds !== null ? <Circle cx={95} cy={95} r={82} stroke={colors.success}
+                  strokeWidth={12} fill="none" strokeLinecap="round" strokeDasharray={[2 * Math.PI * 82, 2 * Math.PI * 82]}
+                  strokeDashoffset={2 * Math.PI * 82 * (1 - progress)} rotation={-90} originX={95} originY={95} /> : null}
+              </Svg>
+              <View style={styles.timerRingLabel}>
+                <Text style={styles.timerUnit}>{remainingSeconds === null ? 'Elapsed on screen' : 'Time remaining'}</Text>
+                <Text style={styles.ringDigits}>{formatTimer(remainingSeconds ?? secondsElapsed)}</Text>
+                <Text style={styles.timerUnit}>{remainingSeconds === null ? 'Start time unavailable' : 'of ' + formatReadableDuration(confirmedMinutes)}</Text>
+              </View>
+            </View>
+            <Text style={styles.progressService}>Service in progress</Text>
+          </PremiumCard>
+        ) : <View style={styles.stageHero}>
           <View style={styles.stageMeta}>
             <Text style={styles.stageCounter}>
               {currentStepIdx < 0 ? 'Booking details' : `STEP ${currentStepIdx + 1} OF ${STATUS_STEPS.length}`}
@@ -374,13 +401,29 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
               <Ionicons name="chevron-forward" size={17} color={colors.primary} />
             </TouchableOpacity>
           ) : null}
-          {currentJob.status === 'started' && isTimerRunning ? (
-            <View style={styles.workTimerRow}>
-              <Ionicons name="timer-outline" size={18} color={colors.primary} />
-              <Text style={styles.workTimerText}>{formatTimer(secondsElapsed)} on this screen</Text>
-            </View>
-          ) : null}
-        </View>
+        </View>}
+
+        {currentJob.status === 'started' && checklist.length > 0 ? (
+              <PremiumCard style={styles.detailsCard}>
+                <View style={styles.checklistHeaderRow}>
+                  <Text style={styles.detailsTitle}>Task checklist</Text>
+                  <Text style={styles.checklistCount}>{checklist.filter((item) => item.done).length}/{checklist.length}</Text>
+                </View>
+                <Text style={styles.checklistExplanation}>Mark tasks as you work. This checklist is local to this screen.</Text>
+                {checklist.map((item) => (
+                  <TouchableOpacity
+                    key={item.id}
+                    style={styles.checklistItem}
+                    onPress={() => toggleChecklistItem(item.id)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: item.done }}
+                  >
+                    <Ionicons name={item.done ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={item.done ? colors.success : colors.textSecondary} />
+                    <Text style={styles.checklistLineText}>{item.title}</Text>
+                  </TouchableOpacity>
+                ))}
+              </PremiumCard>
+            ) : null}
 
         {/* Keep only the customer and destination information needed on a visit. */}
         <View style={styles.customerCard}>
@@ -566,27 +609,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
               </Text>
             </PremiumCard>
 
-            {currentJob.status === 'started' ? (
-              <PremiumCard style={styles.detailsCard}>
-                <View style={styles.checklistHeaderRow}>
-                  <Text style={styles.detailsTitle}>Personal service checklist</Text>
-                  <Text style={styles.checklistCount}>{checklist.filter((item) => item.done).length}/{checklist.length}</Text>
-                </View>
-                <Text style={styles.checklistExplanation}>For your reference on this screen. This does not submit proof to the backend.</Text>
-                {checklist.map((item) => (
-                  <TouchableOpacity
-                    key={item.id}
-                    style={styles.checklistItem}
-                    onPress={() => toggleChecklistItem(item.id)}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: item.done }}
-                  >
-                    <Ionicons name={item.done ? 'checkbox' : 'square-outline'} size={22} color={colors.primary} />
-                    <Text style={styles.checklistLineText}>{item.title}</Text>
-                  </TouchableOpacity>
-                ))}
-              </PremiumCard>
-            ) : null}
+
 
             {currentJob.subServices && currentJob.subServices.length > 0 ? (
               <PremiumCard style={styles.detailsCard}>
@@ -639,7 +662,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
       {/* One prominent action at a time; navigation is secondary above. */}
       {['accepted', 'travelling', 'arrived', 'started'].includes(currentJob.status) ? (
         <View style={styles.focusFooter}>
-          <Text style={styles.footerHint}>NEXT ACTION</Text>
+          {currentJob.status === 'started' ? <Text style={styles.footerHint}>Submit required proof and payment details</Text> : null}
           {currentJob.status === 'accepted' ? (
             <PrimaryButton
               title={isStartingTravel ? 'Starting travel...' : 'Start Travelling'}
@@ -668,7 +691,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
             />
           ) : (
             <PrimaryButton
-              title="Complete Service"
+              title="Review & Complete Service"
               size="lg"
               fullWidth
               onPress={handleCompleteJob}
@@ -942,6 +965,13 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
+  safetyAction: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.dangerLight, borderRadius: 10 },
+  safetyLabel: { fontSize: 10, fontWeight: '700', color: colors.danger },
+  progressHero: { alignItems: 'center', padding: 16, marginBottom: 12 },
+  progressService: { fontSize: 14, fontWeight: '600', color: colors.textSecondary, textAlign: 'center' },
+  timerRing: { width: 190, height: 190, alignSelf: 'center', marginVertical: 12 },
+  timerRingLabel: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  ringDigits: { fontSize: 34, fontWeight: '800', color: colors.textPrimary, fontVariant: ['tabular-nums'], marginVertical: 4 },
   focusScroll: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,

@@ -7,7 +7,6 @@ import {
   Image,
   TouchableOpacity,
   Alert,
-  Modal,
   TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,7 +28,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'JobCompletion'>;
 
 export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
   const { job } = route.params;
-  const { completeActiveJob } = useApp();
+  const { completeActiveJob, activeJob } = useApp();
 
   const basePrice = job.price || 0;
   const extraAddOnsTotal = (job.subServices || []).reduce(
@@ -110,6 +109,11 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
+    if (!activeJob || (activeJob.bookingId || activeJob.id) !== (job.bookingId || job.id)) {
+      Alert.alert('Booking unavailable', 'Refresh your jobs before trying to complete this booking.');
+      return;
+    }
     if (remainingDue > 0 && !hasConfirmedCollection) {
       Alert.alert(
         'Payment Collection Required',
@@ -150,21 +154,46 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
-  const handleFinishAndExit = () => {
+  const handleFinishAndExit = (screen: 'HomeTab' | 'EarningsTab' = 'HomeTab') => {
     setShowSuccessModal(false);
     navigation.reset({
       index: 0,
       routes: [
         {
           name: 'MainTabs',
-          params: { screen: 'EarningsTab' },
+          params: { screen },
         },
       ],
     });
   };
 
+  if (showSuccessModal) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+        <CustomHeader title="Job details" subtitle={job.jobId} />
+        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <View style={styles.successHero}>
+            <View style={styles.confettiCircle}><Ionicons name="checkmark" size={40} color="#FFFFFF" /></View>
+            <Text style={styles.modalTitle}>Job Completed!</Text>
+            <Text style={styles.modalSub}>Your service completion has been accepted.</Text>
+            <Text style={styles.successService}>{job.serviceName}{job.estimatedDuration ? ' · ' + job.estimatedDuration : ''}</Text>
+          </View>
+          <PremiumCard style={styles.card}>
+            <Text style={styles.cardTitle}>Earnings breakdown</Text>
+            <View style={styles.summaryItem}><Text style={styles.sumLbl}>Service fee</Text><Text style={styles.sumVal}>₹{job.price}</Text></View>
+            <View style={styles.summaryItem}><Text style={styles.sumLbl}>Platform fee</Text><Text style={styles.sumVal}>− ₹{job.commission}</Text></View>
+            <View style={[styles.summaryItem, styles.sumTotalItem]}><Text style={styles.sumTotalLbl}>Estimated payout</Text><Text style={styles.sumTotalVal}>₹{job.netPayout}</Text></View>
+            <Text style={styles.settlementNotice}>Earnings will appear in your wallet when the payment is settled.</Text>
+            <SecondaryButton title="View earnings history" fullWidth onPress={() => handleFinishAndExit('EarningsTab')} />
+          </PremiumCard>
+        </ScrollView>
+        <View style={styles.footer}><PrimaryButton title="Back to Home" fullWidth size="lg" onPress={() => handleFinishAndExit()} iconRight={<Ionicons name="arrow-forward" size={20} color="#FFFFFF" />} /></View>
+      </SafeAreaView>
+    );
+  }
+
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       {/* Top Header */}
       <CustomHeader
         title="Job Completion"
@@ -418,59 +447,24 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
       {/* Submit Button */}
       <View style={styles.footer}>
         <PrimaryButton
-          title="Submit completion"
+          title="Mark Job Complete"
           size="lg"
           fullWidth
           loading={isSubmitting}
+          disabled={isSubmitting}
           onPress={handleSubmit}
           icon={<Ionicons name="shield-checkmark-outline" size={20} color="#FFFFFF" />}
         />
       </View>
 
-      {/* Celebration Modal */}
-      <Modal visible={showSuccessModal} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.celebrationCard}>
-            <View style={styles.confettiCircle}>
-              <Ionicons name="trophy-outline" size={40} color={colors.primary} />
-            </View>
-
-            <Text style={styles.modalTitle}>Job Completed!</Text>
-            <Text style={styles.modalSub}>
-              Great work! Net payout of <Text style={styles.highlightPay}>₹{job.netPayout}</Text> has
-              been credited to your partner wallet.
-            </Text>
-
-            <View style={styles.summaryBreakdown}>
-              <View style={styles.summaryItem}>
-                <Text style={styles.sumLbl}>Service Fee</Text>
-                <Text style={styles.sumVal}>₹{job.price}</Text>
-              </View>
-              <View style={styles.summaryItem}>
-                <Text style={styles.sumLbl}>Platform Fee (15%)</Text>
-                <Text style={[styles.sumVal, { color: colors.danger }]}>- ₹{job.commission}</Text>
-              </View>
-              <View style={[styles.summaryItem, styles.sumTotalItem]}>
-                <Text style={styles.sumTotalLbl}>Credited to Wallet</Text>
-                <Text style={styles.sumTotalVal}>₹{job.netPayout}</Text>
-              </View>
-            </View>
-
-            <PrimaryButton
-              title="Go to Earnings & Wallet"
-              size="lg"
-              fullWidth
-              onPress={handleFinishAndExit}
-              style={{ marginTop: spacing.lg }}
-            />
-          </View>
-        </View>
-      </Modal>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+  successHero: { alignItems: 'center', paddingVertical: 24, marginBottom: 8 },
+  successService: { color: colors.textSecondary, fontSize: 13, textAlign: 'center' },
+  settlementNotice: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginVertical: 14 },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -651,7 +645,7 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: colors.primaryLight,
+    backgroundColor: colors.success,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
