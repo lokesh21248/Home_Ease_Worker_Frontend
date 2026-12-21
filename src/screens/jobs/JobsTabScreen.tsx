@@ -268,13 +268,13 @@ const styles = StyleSheet.create({
   tabsContent: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    gap: spacing.sm,
+    gap: spacing.xs,
     flexDirection: 'row',
   },
   tabChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm + 2,
     paddingVertical: spacing.xs + 3,
     borderRadius: 10,
     minHeight: 44,
@@ -330,7 +330,8 @@ const styles = StyleSheet.create({
   shiftRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingBottom: 10, gap: 7 },
   shiftText: { flex: 1, color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
   listContent: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
 });

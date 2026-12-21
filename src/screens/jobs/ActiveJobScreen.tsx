@@ -359,7 +359,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
             <View style={styles.timerRing}>
               <Svg width={190} height={190} viewBox="0 0 190 190">
                 <Circle cx={95} cy={95} r={82} stroke={colors.border} strokeWidth={12} fill="none" />
-                {remainingSeconds !== null ? <Circle cx={95} cy={95} r={82} stroke={colors.success}
+                {remainingSeconds !== null ? <Circle cx={95} cy={95} r={82} stroke={colors.successAccent}
                   strokeWidth={12} fill="none" strokeLinecap="round" strokeDasharray={[2 * Math.PI * 82, 2 * Math.PI * 82]}
                   strokeDashoffset={2 * Math.PI * 82 * (1 - progress)} rotation={-90} originX={95} originY={95} /> : null}
               </Svg>
@@ -980,7 +980,7 @@ const styles = StyleSheet.create({
   stageHero: {
     padding: spacing.lg,
     borderRadius: borderRadius.lg,
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
     marginBottom: spacing.md,
@@ -1093,14 +1093,15 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   card: {
     marginBottom: spacing.md,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: spacing.md,
@@ -1352,6 +1353,7 @@ const styles = StyleSheet.create({
   checklistItem: {
     flexDirection: 'row',
     alignItems: 'center',
+    minHeight: 48,
     paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -1454,7 +1456,8 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   footer: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: colors.border,
@@ -1654,7 +1657,7 @@ const styles = StyleSheet.create({
   paymentCard: {
     marginBottom: spacing.md,
     borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    borderColor: '#DCE3E7',
   },
   paymentCardHeader: {
     paddingBottom: spacing.sm,
@@ -1679,7 +1682,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF3C7',
   },
   badgePaid: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#DDF5EC',
   },
   paymentStatusBadgeText: {
     fontSize: 10,
@@ -1690,7 +1693,7 @@ const styles = StyleSheet.create({
     color: '#D97706',
   },
   textPaid: {
-    color: '#16A34A',
+    color: '#087758',
   },
   paymentModeText: {
     fontSize: 12,
@@ -1770,13 +1773,13 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: spacing.md,
     padding: spacing.sm + 2,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F4F7F8',
     borderRadius: borderRadius.md,
     borderWidth: 1,
     borderColor: colors.border,
   },
   collectConfirmToggleActive: {
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#E4F7EF',
     borderColor: '#86EFAC',
   },
   collectConfirmText: {
@@ -1786,7 +1789,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   collectConfirmTextActive: {
-    color: '#16A34A',
+    color: '#087758',
     fontWeight: '700',
   },
   qrModalCard: {
@@ -1843,7 +1846,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.lg,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: '#DBEAFE',
+    borderColor: '#E5EDF9',
     marginBottom: spacing.md,
     ...shadows.sm,
   },
@@ -1903,7 +1906,7 @@ const styles = StyleSheet.create({
   },
   scheduleTimeDivider: {
     height: 1,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#EFF3F5',
     marginVertical: spacing.sm,
   },
   requestExtensionBtn: {
@@ -1916,7 +1919,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     borderWidth: 1,
     borderColor: '#BFDBFE',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EAF0FA',
   },
   requestExtensionBtnText: {
     fontSize: 13,
@@ -1930,18 +1933,18 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.sm,
     borderRadius: borderRadius.md,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EAF0FA',
     borderWidth: 1,
     borderColor: '#93C5FD',
   },
   pendingExtensionTitle: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: '#1E3A8A',
+    color: '#233E86',
   },
   pendingExtensionSub: {
     fontSize: 11,
-    color: '#1D4ED8',
+    color: '#233E86',
     marginTop: 1,
   },
   refreshExtBtn: {
@@ -1965,7 +1968,7 @@ const styles = StyleSheet.create({
   },
   extPresetChipSelected: {
     borderColor: colors.primary,
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EAF0FA',
   },
   extPresetText: {
     fontSize: 13,
@@ -1984,7 +1987,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     fontSize: 13,
     color: colors.textPrimary,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F4F7F8',
   },
   extConflictAlert: {
     marginTop: spacing.sm,

@@ -274,7 +274,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   balanceCard: {
@@ -296,16 +297,19 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   balanceAmount: {
-    fontSize: 34,
-    fontWeight: '900',
+    fontSize: 32,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
     color: '#FFFFFF',
     marginTop: 2,
   },
   withdrawBtn: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: spacing.md,
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: spacing.xs + 3,
-    borderRadius: borderRadius.full,
+    borderRadius: borderRadius.md,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -387,7 +391,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
   },

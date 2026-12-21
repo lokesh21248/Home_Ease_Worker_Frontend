@@ -226,7 +226,7 @@ const styles = StyleSheet.create({
     color: '#C2410C',
   },
   scheduledPill: {
-    backgroundColor: '#EFF6FF',
+    backgroundColor: '#EAF0FA',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -236,7 +236,7 @@ const styles = StyleSheet.create({
   scheduledPillText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#1D4ED8',
+    color: '#233E86',
   },
   dotSeparator: {
     width: 4,

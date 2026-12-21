@@ -27,8 +27,8 @@ interface PartnerHeaderProps {
 export const PartnerHeader: React.FC<PartnerHeaderProps> = ({
   partnerName,
   avatarUrl,
-  isVerified = true,
-  locality = 'Hyderabad',
+  isVerified = false,
+  locality = 'Location unavailable',
   isOnline = false,
   unreadCount = 0,
   onPressNotifications,
@@ -171,10 +171,11 @@ const styles = StyleSheet.create({
     marginRight: spacing.xs,
   },
   partnerName: {
-    fontSize: typography.fontSize.md,
+    fontSize: typography.fontSize.lg,
+    fontWeight: '700',
     fontFamily: typography.fontFamily.bold,
     color: colors.textPrimary,
-    maxWidth: 160,
+    flexShrink: 1,
   },
   verifiedIcon: {
     marginLeft: 4,
@@ -185,14 +186,15 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   localityText: {
+    flexShrink: 1,
     fontSize: typography.fontSize.xs,
     fontFamily: typography.fontFamily.medium,
     color: colors.textSecondary,
     marginLeft: 3,
   },
   notificationBtn: {
-    width: 42,
-    height: 42,
+    width: 44,
+    height: 44,
     borderRadius: borderRadius.md,
     backgroundColor: colors.background,
     borderWidth: 1,

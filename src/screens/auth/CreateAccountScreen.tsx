@@ -276,7 +276,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   progressBarContainer: {
-    height: 3,
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
     backgroundColor: colors.border,
     width: '100%',
   },
@@ -285,7 +287,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   scrollContent: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   card: {
@@ -341,7 +344,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   footer: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: colors.border,

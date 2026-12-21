@@ -104,7 +104,7 @@ export const Input: React.FC<InputProps> = ({
 
 const styles = StyleSheet.create({
   wrapper: {
-    marginBottom: spacing.lg,
+    marginBottom: spacing.md,
   },
   labelRow: {
     flexDirection: 'row',
@@ -123,11 +123,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: colors.surface,
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: colors.border,
     borderRadius: borderRadius.md,
     paddingHorizontal: spacing.md,
-    minHeight: 52,
+    minHeight: 50,
   },
   inputFocused: {
     borderColor: colors.primary,
@@ -139,6 +139,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     ...typography.body1,
     color: colors.textPrimary,
     paddingVertical: spacing.sm,

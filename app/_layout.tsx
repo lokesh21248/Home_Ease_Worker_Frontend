@@ -103,6 +103,6 @@ const styles = StyleSheet.create({
   },
   root: {
     flex: 1,
-    backgroundColor: '#F4F7FC',
+    backgroundColor: '#F4F7F8',
   },
 });

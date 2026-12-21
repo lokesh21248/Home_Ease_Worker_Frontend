@@ -1,7 +1,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Platform, StyleSheet } from 'react-native';
-import { Home, Calendar, Briefcase, Wallet, User } from 'lucide-react-native';
+import { Home, Briefcase, Wallet, User } from 'lucide-react-native';
 import { colors } from '../../src/theme/colors';
 import { useWorkerStore } from '../../src/store/useWorkerStore';
 
@@ -26,7 +26,7 @@ export default function TabsLayout() {
           tabBarLabel: 'Home',
           tabBarIcon: ({ color, focused }) => (
             <Home
-              size={20}
+              size={23}
               color={color}
               strokeWidth={focused ? 2.5 : 2}
             />
@@ -34,20 +34,7 @@ export default function TabsLayout() {
         }}
       />
 
-      <Tabs.Screen
-        name="slots"
-        options={{
-          title: 'Slots',
-          tabBarLabel: 'Slots',
-          tabBarIcon: ({ color, focused }) => (
-            <Calendar
-              size={20}
-              color={color}
-              strokeWidth={focused ? 2.5 : 2}
-            />
-          ),
-        }}
-      />
+      <Tabs.Screen name="slots" options={{ href: null, title: 'Schedule' }} />
 
       <Tabs.Screen
         name="jobs"
@@ -58,7 +45,7 @@ export default function TabsLayout() {
           tabBarBadgeStyle: styles.badge,
           tabBarIcon: ({ color, focused }) => (
             <Briefcase
-              size={20}
+              size={23}
               color={color}
               strokeWidth={focused ? 2.5 : 2}
             />
@@ -73,7 +60,7 @@ export default function TabsLayout() {
           tabBarLabel: 'Earnings',
           tabBarIcon: ({ color, focused }) => (
             <Wallet
-              size={20}
+              size={23}
               color={color}
               strokeWidth={focused ? 2.5 : 2}
             />
@@ -88,7 +75,7 @@ export default function TabsLayout() {
           tabBarLabel: 'Profile',
           tabBarIcon: ({ color, focused }) => (
             <User
-              size={20}
+              size={23}
               color={color}
               strokeWidth={focused ? 2.5 : 2}
             />
@@ -103,12 +90,12 @@ const styles = StyleSheet.create({
   tabBar: {
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#E6EBF3',
+    borderTopColor: '#DCE3E7',
     height: Platform.OS === 'ios' ? 88 : 66,
     paddingBottom: Platform.OS === 'ios' ? 26 : 10,
     paddingTop: 8,
-    elevation: 8,
-    shadowColor: '#173B8F',
+    elevation: 2,
+    shadowColor: '#233E86',
     shadowOffset: { width: 0, height: -2 },
     shadowOpacity: 0.05,
     shadowRadius: 8,
@@ -117,7 +104,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   tabLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     marginTop: 2,
   },

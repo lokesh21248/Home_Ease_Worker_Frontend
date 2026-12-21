@@ -35,7 +35,7 @@ export const BottomTabs: React.FC = () => {
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'home' : 'home-outline'}
-              size={21}
+              size={23}
               color={color}
             />
           ),
@@ -47,10 +47,12 @@ export const BottomTabs: React.FC = () => {
         component={SlotsScreen}
         options={{
           tabBarLabel: 'Slots',
+          tabBarButton: () => null,
+          tabBarItemStyle: { display: 'none' },
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'calendar' : 'calendar-outline'}
-              size={21}
+              size={23}
               color={color}
             />
           ),
@@ -67,7 +69,7 @@ export const BottomTabs: React.FC = () => {
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'briefcase' : 'briefcase-outline'}
-              size={21}
+              size={23}
               color={color}
             />
           ),
@@ -82,7 +84,7 @@ export const BottomTabs: React.FC = () => {
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'wallet' : 'wallet-outline'}
-              size={21}
+              size={23}
               color={color}
             />
           ),
@@ -97,7 +99,7 @@ export const BottomTabs: React.FC = () => {
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
               name={focused ? 'person' : 'person-outline'}
-              size={21}
+              size={23}
               color={color}
             />
           ),
@@ -115,17 +117,17 @@ const styles = StyleSheet.create({
     height: Platform.OS === 'ios' ? 88 : 66,
     paddingBottom: Platform.OS === 'ios' ? 26 : 10,
     paddingTop: 8,
-    shadowColor: '#173B8F',
+    shadowColor: '#233E86',
     shadowOffset: { width: 0, height: -2 },
     shadowOpacity: 0.04,
     shadowRadius: 8,
-    elevation: 8,
+    elevation: 2,
   },
   tabItem: {
     paddingVertical: 2,
   },
   tabLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     marginTop: 2,
   },

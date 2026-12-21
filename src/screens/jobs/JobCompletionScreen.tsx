@@ -243,7 +243,7 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
                 size={14}
                 color={
                   remainingDue === 0 || hasConfirmedCollection
-                    ? '#16A34A'
+                    ? '#087758'
                     : '#D97706'
                 }
               />
@@ -333,7 +333,7 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
                 <Ionicons
                   name={hasConfirmedCollection ? 'checkbox' : 'square-outline'}
                   size={22}
-                  color={hasConfirmedCollection ? '#16A34A' : colors.textSecondary}
+                  color={hasConfirmedCollection ? '#087758' : colors.textSecondary}
                 />
                 <Text
                   style={[
@@ -462,7 +462,7 @@ export const JobCompletionScreen: React.FC<Props> = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  successHero: { alignItems: 'center', paddingVertical: 24, marginBottom: 8 },
+  successHero: { alignItems: 'center', paddingVertical: 26, marginBottom: 12 },
   successService: { color: colors.textSecondary, fontSize: 13, textAlign: 'center' },
   settlementNotice: { color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginVertical: 14 },
   container: {
@@ -470,7 +470,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   payoutRibbon: {
@@ -503,7 +504,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
   },
@@ -621,7 +622,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   footer: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: colors.border,
@@ -645,7 +647,7 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: colors.success,
+    backgroundColor: colors.successAccent,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
@@ -701,14 +703,14 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   sumTotalVal: {
-    fontSize: 16,
+    fontSize: 19,
     fontWeight: '800',
-    color: colors.primary,
+    color: colors.success,
   },
   paymentCard: {
     marginBottom: spacing.md,
     borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    borderColor: '#DCE3E7',
   },
   paymentHeaderRow: {
     flexDirection: 'row',
@@ -717,7 +719,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   paymentCardTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
   },
@@ -738,7 +740,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF3C7',
   },
   badgePaid: {
-    backgroundColor: '#DCFCE7',
+    backgroundColor: '#DDF5EC',
   },
   paymentBadgeText: {
     fontSize: 10,
@@ -749,7 +751,7 @@ const styles = StyleSheet.create({
     color: '#D97706',
   },
   textPaid: {
-    color: '#16A34A',
+    color: '#087758',
   },
   amountCollectBox: {
     backgroundColor: colors.background,
@@ -814,13 +816,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: spacing.sm + 2,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F4F7F8',
     borderRadius: borderRadius.md,
     borderWidth: 1,
     borderColor: colors.border,
   },
   confirmCollectionToggleActive: {
-    backgroundColor: '#F0FDF4',
+    backgroundColor: '#E4F7EF',
     borderColor: '#86EFAC',
   },
   confirmCollectionText: {
@@ -830,7 +832,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   confirmCollectionTextActive: {
-    color: '#16A34A',
+    color: '#087758',
     fontWeight: '700',
   },
 });
