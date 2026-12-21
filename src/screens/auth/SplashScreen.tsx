@@ -126,7 +126,7 @@ const styles = StyleSheet.create({
   logoOuterCircle: {
     width: 96,
     height: 96,
-    borderRadius: 48,
+    borderRadius: 24,
     backgroundColor: colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
@@ -135,15 +135,15 @@ const styles = StyleSheet.create({
   logoInnerCircle: {
     width: 76,
     height: 76,
-    borderRadius: 38,
+    borderRadius: 20,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     ...shadows.sm,
   },
   appName: {
-    fontSize: 30,
-    fontWeight: '900',
+    fontSize: 32,
+    fontWeight: '800',
     color: colors.textPrimary,
     letterSpacing: -0.5,
   },

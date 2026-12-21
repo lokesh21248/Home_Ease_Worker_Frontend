@@ -80,7 +80,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.xs,
   },
   badgeGreen: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#E4F7EF',
   },
   badgeBlue: {
     backgroundColor: colors.primarySoft,
@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   badgeTextGreen: {
-    color: '#059669',
+    color: '#087758',
   },
   badgeTextBlue: {
     color: colors.primary,

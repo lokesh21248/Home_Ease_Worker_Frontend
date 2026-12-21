@@ -441,10 +441,10 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
-    paddingBottom: spacing.xxxl + 32,
+    paddingBottom: spacing.xxl,
   },
   pageHeading: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: '800',
     color: colors.textPrimary,
   },
@@ -459,7 +459,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.lg,
   },
   section: {
-    marginBottom: spacing.xl,
+    marginBottom: spacing.lg,
   },
   nextStepCard: {
     flexDirection: 'row',
@@ -488,8 +488,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   nextStepEyebrow: {
-    fontSize: 11,
-    letterSpacing: 0.6,
+    fontSize: 12,
+    letterSpacing: 0.2,
     fontWeight: '700',
     color: colors.primary,
     marginBottom: spacing.xs,

@@ -180,6 +180,8 @@ export const SlotsScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <CustomHeader
+        showBack
+        onBack={() => navigation.navigate('MainTabs', { screen: 'JobsTab' })}
         title="Schedule & Slots"
         subtitle={`${filteredSlots.length} slots for selected date`}
         rightAction={
@@ -561,7 +563,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primarySoft,
   },
   statusPillAvailable: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#E4F7EF',
   },
   statusPillBlocked: {
     backgroundColor: colors.surfaceAlt,
@@ -574,7 +576,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   statusPillTextAvailable: {
-    color: '#059669',
+    color: '#087758',
   },
   statusPillTextBlocked: {
     color: colors.textSecondary,

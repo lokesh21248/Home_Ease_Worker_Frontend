@@ -137,8 +137,8 @@ export const ProfileScreen: React.FC = () => {
                   style={styles.avatar}
                 />
               ) : (
-                <View style={[styles.avatar, { backgroundColor: '#EFF6FF', alignItems: 'center', justifyContent: 'center' }]}>
-                  <Ionicons name="person" size={28} color="#155EEF" />
+                <View style={[styles.avatar, { backgroundColor: '#EAF0FA', alignItems: 'center', justifyContent: 'center' }]}>
+                  <Ionicons name="person" size={28} color="#233E86" />
                 </View>
               )}
               <View style={styles.verifiedCheckBadge}>
@@ -355,7 +355,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   card: {
@@ -369,9 +370,9 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
     backgroundColor: colors.primaryLight,
     borderWidth: 2,
     borderColor: colors.primary,
@@ -391,22 +392,24 @@ const styles = StyleSheet.create({
   },
   profileMeta: {
     flex: 1,
+    minWidth: 0,
     marginLeft: spacing.md,
   },
   nameRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: spacing.xs,
   },
   workerName: {
-    fontSize: 17,
+    fontSize: 19,
     fontWeight: '800',
     color: colors.textPrimary,
   },
   verifiedTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.primary,
+    backgroundColor: colors.success,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
@@ -445,7 +448,7 @@ const styles = StyleSheet.create({
   statsBar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: colors.primaryLight,
+    backgroundColor: colors.surfaceAlt,
     borderRadius: borderRadius.md,
     padding: spacing.md,
     marginTop: spacing.md,
@@ -476,7 +479,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.border,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: spacing.md,
@@ -578,9 +581,9 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   menuSubtitle: {
-    fontSize: 11,
+    fontSize: 12,
     color: colors.textSecondary,
-    marginTop: 2,
+    marginTop: 3,
   },
   logoutButton: {
     flexDirection: 'row',

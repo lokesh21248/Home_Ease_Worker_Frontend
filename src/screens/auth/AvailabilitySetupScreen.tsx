@@ -816,7 +816,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   scrollContent: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   statusCard: {
@@ -873,7 +874,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
   },
@@ -983,7 +984,7 @@ const styles = StyleSheet.create({
   },
   presetChipActive: {
     borderColor: colors.primary,
-    backgroundColor: colors.primaryLight,
+    backgroundColor: colors.primary,
   },
   presetText: {
     fontSize: 12,
@@ -991,7 +992,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   presetTextActive: {
-    color: colors.primary,
+    color: colors.textInverse,
     fontWeight: '700',
   },
   addTimeOffBtn: {
@@ -1191,7 +1192,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   footer: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: colors.border,

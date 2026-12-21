@@ -232,13 +232,13 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
             onRefresh={() => {
               refreshServicesCatalog().catch(() => {});
             }}
-            colors={['#155EEF']}
-            tintColor="#155EEF"
+            colors={[colors.primary]}
+            tintColor={colors.primary}
           />
         }
       >
         <View style={styles.headerNotice}>
-          <Ionicons name="checkmark-done-circle-outline" size={20} color="#155EEF" />
+          <Ionicons name="checkmark-done-circle-outline" size={20} color={colors.primary} />
           <Text style={styles.headerNoticeText}>
             Pick the exact services customers can book you for (e.g., Fan Installation, AC Servicing, Home Cleaning).
           </Text>
@@ -272,7 +272,7 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
 
         {servicesLoading && services.length === 0 ? (
           <View style={styles.emptyState}>
-            <ActivityIndicator size="large" color="#155EEF" />
+            <ActivityIndicator size="large" color={colors.primary} />
             <Text style={styles.stateTitle}>Loading services...</Text>
             <Text style={styles.emptyText}>Fetching live services configured by admin.</Text>
           </View>
@@ -294,7 +294,7 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
           </View>
         ) : services.length === 0 ? (
           <View style={styles.emptyState}>
-            <Ionicons name="briefcase-outline" size={30} color="#155EEF" />
+            <Ionicons name="briefcase-outline" size={30} color={colors.primary} />
             <Text style={styles.stateTitle}>No Services Available</Text>
             <Text style={styles.emptyText}>No active bookable services were found on the server.</Text>
             <TouchableOpacity
@@ -340,7 +340,7 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
                       <Ionicons
                         name={(service.icon as any) || 'construct-outline'}
                         size={24}
-                        color={isSelected ? '#FFFFFF' : '#155EEF'}
+                        color={isSelected ? '#FFFFFF' : colors.primary}
                       />
                     </View>
                   )}
@@ -361,7 +361,7 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
                             borderRadius: 4,
                             backgroundColor:
                               approvalStatus === 'APPROVED'
-                                ? '#ECFDF5'
+                                ? '#E4F7EF'
                                 : approvalStatus === 'PENDING'
                                   ? '#FFFBEB'
                                   : '#FEF2F2',
@@ -427,12 +427,12 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
             paddingVertical: 11,
             borderRadius: 10,
             borderWidth: 1,
-            borderColor: '#155EEF',
+            borderColor: colors.primary,
             alignItems: 'center',
-            backgroundColor: '#EFF4FF',
+            backgroundColor: '#EAF0FA',
           }}
         >
-          <Text style={{ fontSize: 13, fontWeight: '700', color: '#155EEF' }}>
+          <Text style={{ fontSize: 13, fontWeight: '700', color: colors.primary }}>
             {requestingApproval ? 'Submitting Request...' : 'Request Admin Approval for Selected'}
           </Text>
         </TouchableOpacity>
@@ -462,7 +462,7 @@ const styles = StyleSheet.create({
   progressPercent: { fontSize: 13, fontWeight: '700', color: colors.primary },
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.background,
   },
   progressBarContainer: {
     height: 7,
@@ -473,36 +473,37 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: '#155EEF',
+    backgroundColor: colors.primary,
   },
   scrollContent: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   headerNotice: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EFF4FF',
+    backgroundColor: '#EAF0FA',
     padding: spacing.md,
     borderRadius: borderRadius.md,
     borderWidth: 1,
-    borderColor: '#D1E0FF',
+    borderColor: '#CFDAED',
     gap: spacing.sm,
     marginBottom: spacing.md,
   },
   headerNoticeText: {
     flex: 1,
     fontSize: 12,
-    color: '#101B35',
+    color: '#111D2C',
     lineHeight: 17,
     fontWeight: '500',
   },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F4F7F8',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#DCE3E7',
     borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.md,
     height: 46,
@@ -526,7 +527,7 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   counterBadge: {
-    backgroundColor: '#EFF4FF',
+    backgroundColor: '#EAF0FA',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: borderRadius.full,
@@ -534,7 +535,7 @@ const styles = StyleSheet.create({
   counterBadgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#155EEF',
+    color: colors.primary,
   },
   emptyState: {
     paddingVertical: 40,
@@ -542,10 +543,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F4F7F8',
     borderRadius: borderRadius.lg,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#DCE3E7',
   },
   errorBadge: {
     width: 52,
@@ -558,7 +559,7 @@ const styles = StyleSheet.create({
   stateTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#0F172A',
+    color: '#111D2C',
     textAlign: 'center',
   },
   emptyText: {
@@ -573,7 +574,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#155EEF',
+    backgroundColor: colors.primary,
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: borderRadius.md,
@@ -585,13 +586,13 @@ const styles = StyleSheet.create({
   },
   clearSearchButton: {
     marginTop: 4,
-    backgroundColor: '#EFF4FF',
+    backgroundColor: '#EAF0FA',
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: borderRadius.md,
   },
   clearSearchButtonText: {
-    color: '#155EEF',
+    color: colors.primary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -601,36 +602,36 @@ const styles = StyleSheet.create({
   serviceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 74,
+    minHeight: 70,
     backgroundColor: '#FFFFFF',
     borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    borderWidth: 1,
+    borderColor: colors.border,
     gap: spacing.md,
     ...shadows.sm,
   },
   serviceRowSelected: {
-    borderColor: '#155EEF',
-    backgroundColor: '#EFF4FF',
+    borderColor: colors.primary,
+    backgroundColor: '#EAF0FA',
   },
   serviceThumb: {
     width: 50,
     height: 50,
     borderRadius: 12,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: '#EFF3F5',
   },
   iconCircle: {
     width: 50,
     height: 50,
     borderRadius: 14,
-    backgroundColor: '#EFF4FF',
+    backgroundColor: '#EAF0FA',
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconCircleSelected: {
-    backgroundColor: '#155EEF',
+    backgroundColor: colors.primary,
   },
   rowBody: {
     flex: 1,
@@ -647,17 +648,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   checkboxBoxSelected: {
-    borderColor: '#155EEF',
-    backgroundColor: '#155EEF',
+    borderColor: colors.primary,
+    backgroundColor: colors.primary,
   },
   serviceName: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#0F172A',
+    color: '#111D2C',
     marginBottom: 2,
   },
   serviceNameSelected: {
-    color: '#155EEF',
+    color: colors.primary,
   },
   serviceDesc: {
     fontSize: 13,
@@ -673,7 +674,7 @@ const styles = StyleSheet.create({
   priceText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#155EEF',
+    color: colors.primary,
   },
   durationText: {
     fontSize: 13,
@@ -681,10 +682,11 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   footer: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
+    borderTopColor: '#DCE3E7',
   },
 });
 

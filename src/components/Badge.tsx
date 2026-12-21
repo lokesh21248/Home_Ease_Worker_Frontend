@@ -82,8 +82,8 @@ const styles = StyleSheet.create({
     textTransform: 'capitalize',
   },
   labelSm: {
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 11,
+    lineHeight: 14,
   },
 });
 

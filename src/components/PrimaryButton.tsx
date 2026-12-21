@@ -39,21 +39,24 @@ export const PrimaryButton: React.FC<PrimaryButtonProps> = ({
   fullWidth = false,
 }) => {
   const sizeStyles = {
-    sm: { paddingVertical: 8, paddingHorizontal: spacing.md, minHeight: 36 },
-    md: { paddingVertical: 12, paddingHorizontal: spacing.xl, minHeight: 48 },
-    lg: { paddingVertical: 15, paddingHorizontal: spacing.xxl, minHeight: 54 },
+    sm: { paddingVertical: 8, paddingHorizontal: spacing.md, minHeight: 44 },
+    md: { paddingVertical: 12, paddingHorizontal: spacing.md, minHeight: 48 },
+    lg: { paddingVertical: 15, paddingHorizontal: spacing.lg, minHeight: 52 },
   }[size];
 
   return (
     <TouchableOpacity
       activeOpacity={0.85}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
       style={[
         styles.button,
         sizeStyles,
         fullWidth && styles.fullWidth,
-        disabled && styles.disabled,
+        (disabled || loading) && styles.disabled,
         style,
       ]}
     >
@@ -83,11 +86,12 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   disabled: {
-    backgroundColor: '#C7D7F9',
+    backgroundColor: colors.textMuted,
     elevation: 0,
     shadowOpacity: 0,
   },
   contentRow: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -100,6 +104,8 @@ const styles = StyleSheet.create({
   },
   text: {
     ...typography.button,
+    flexShrink: 1,
+    textAlign: 'center',
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 15,

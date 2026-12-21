@@ -243,7 +243,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   scrollContent: {
-    padding: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
   },
   walletHeaderBtn: {
@@ -262,8 +263,8 @@ const styles = StyleSheet.create({
   },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderRadius: borderRadius.full,
+    backgroundColor: colors.surfaceAlt,
+    borderRadius: borderRadius.md,
     padding: 4,
     borderWidth: 1,
     borderColor: colors.border,
@@ -271,9 +272,11 @@ const styles = StyleSheet.create({
   },
   tabItem: {
     flex: 1,
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: 8,
     alignItems: 'center',
-    borderRadius: borderRadius.full,
+    borderRadius: borderRadius.sm,
   },
   tabItemActive: {
     backgroundColor: colors.primary,
@@ -300,8 +303,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   heroAmount: {
-    fontSize: 34,
-    fontWeight: '900',
+    fontSize: 32,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
     color: '#FFFFFF',
     marginVertical: 4,
   },
@@ -355,7 +359,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: colors.textPrimary,
   },

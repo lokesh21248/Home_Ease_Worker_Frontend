@@ -243,6 +243,7 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: spacing.lg,
     justifyContent: 'center',
+    paddingVertical: spacing.md,
   },
   header: {
     alignItems: 'center',

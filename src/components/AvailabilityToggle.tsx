@@ -81,7 +81,7 @@ export const AvailabilityToggle: React.FC<AvailabilityToggleProps> = ({
               value={view.switchOn}
               disabled={switchDisabled}
               onValueChange={handleToggle}
-              trackColor={{ false: '#D1D5DB', true: colors.primary }}
+              trackColor={{ false: '#D1D5DB', true: colors.success }}
               thumbColor="#FFFFFF"
               ios_backgroundColor="#D1D5DB"
             />
@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
     padding: spacing.lg,
-    minHeight: 98,
+    minHeight: 96,
     borderWidth: 1,
     borderColor: colors.border,
     ...shadows.sm,
@@ -134,7 +134,8 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   statusLabel: {
-    fontSize: typography.fontSize.xs,
+    fontSize: typography.fontSize.md,
+    fontWeight: '700',
     fontFamily: typography.fontFamily.bold,
     letterSpacing: 0.1,
     color: colors.textPrimary,

@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   payoutBadge: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#E4F7EF',
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: borderRadius.full,
@@ -176,7 +176,7 @@ const styles = StyleSheet.create({
   payoutValue: {
     fontSize: 20,
     fontFamily: typography.fontFamily.bold,
-    color: '#059669',
+    color: '#087758',
   },
   serviceName: {
     fontSize: 22,

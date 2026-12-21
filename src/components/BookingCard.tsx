@@ -33,17 +33,17 @@ export const BookingCard: React.FC<BookingCardProps> = ({
   const getStatusBadge = () => {
     switch (job.status) {
       case 'requested':
-        return { label: 'New Request', bg: colors.primarySoft, text: colors.primary };
+        return job.bookingType === 'SCHEDULED' ? { label: 'Open to Claim', bg: colors.warningLight, text: colors.warning } : { label: 'New Request', bg: colors.primarySoft, text: colors.primary };
       case 'accepted':
-        return { label: 'Accepted', bg: '#EFF6FF', text: colors.primary };
+        return job.bookingType === 'SCHEDULED' ? { label: 'Scheduled', bg: colors.successLight, text: colors.success } : { label: 'Accepted', bg: colors.primarySoft, text: colors.primary };
       case 'travelling':
-        return { label: 'On The Way', bg: '#EFF6FF', text: colors.primary };
+        return { label: 'On The Way', bg: '#EAF0FA', text: colors.primary };
       case 'arrived':
-        return { label: 'Arrived', bg: '#ECFDF5', text: '#059669' };
+        return { label: 'Arrived', bg: '#E4F7EF', text: '#087758' };
       case 'started':
-        return { label: 'In Progress', bg: '#ECFDF5', text: '#059669' };
+        return { label: 'In Progress', bg: '#E4F7EF', text: '#087758' };
       case 'completed':
-        return { label: 'Completed', bg: '#ECFDF5', text: '#059669' };
+        return { label: 'Completed', bg: '#E4F7EF', text: '#087758' };
       case 'cancelled':
         return { label: 'Cancelled', bg: '#FEF2F2', text: '#DC2626' };
       default:

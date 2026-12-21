@@ -34,12 +34,12 @@ export const BookingStatusBadge: React.FC<BookingStatusBadgeProps> = ({
       break;
     case 'ARRIVED':
       label = 'Arrived';
-      variant = 'warning';
+      variant = 'success';
       break;
     case 'STARTED':
     case 'IN_PROGRESS':
       label = 'In Progress';
-      variant = 'warning';
+      variant = 'success';
       break;
     case 'COMPLETED':
       label = 'Completed';

@@ -29,7 +29,7 @@ export const PremiumCard: React.FC<PremiumCardProps> = ({
 
   if (onPress) {
     return (
-      <TouchableOpacity activeOpacity={0.88} onPress={onPress} style={cardStyle}>
+      <TouchableOpacity activeOpacity={0.88} accessibilityRole="button" onPress={onPress} style={cardStyle}>
         {children}
       </TouchableOpacity>
     );
@@ -40,7 +40,7 @@ export const PremiumCard: React.FC<PremiumCardProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
     borderColor: colors.border,

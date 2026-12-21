@@ -15,7 +15,8 @@ test('ServiceSelectionScreen saves canonical serviceIds without N+1 getSubServic
   assert.equal(src.includes('updateWorkerServices('), true);
   assert.equal(src.includes('validSelectedIds'), true);
   assert.equal(src.includes('Service Categories'), false, 'Should not present multi-level Category branding');
-  assert.equal(src.includes('#155EEF'), true, 'Should use #155EEF primary blue');
+  assert.equal(src.includes('colors.primary'), true, 'Service selection should use the shared primary color');
+  assert.match(readRel('src/theme/colors.ts'), /primary:\s*'#233E86'/, 'Shared primary matches the partner design reference');
 });
 
 test('AppContext maps backend basePrice and estimatedMinutes without fake fallback prices', () => {

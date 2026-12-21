@@ -63,7 +63,7 @@ function formatMinutes(seconds: number): string {
 const STATUS_LABEL: Record<TrackingStatus['state'], { text: string; color: string }> = {
   IDLE: { text: 'Location sharing off', color: '#6B7280' },
   STARTING: { text: 'Starting GPS...', color: '#6B7280' },
-  LIVE: { text: 'Live - customer can see you', color: '#16A34A' },
+  LIVE: { text: 'Live - customer can see you', color: '#087758' },
   RETRYING: { text: 'GPS PAUSED - Retrying delivery', color: '#D97706' },
   WEAK_GPS: { text: 'Weak GPS - customer cannot see you', color: '#D97706' },
   PERMISSION_DENIED: { text: 'Location permission denied', color: '#DC2626' },
@@ -454,12 +454,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   avatarInitials: {
-    backgroundColor: "#DBEAFE",
+    backgroundColor: "#E5EDF9",
     alignItems: "center",
     justifyContent: "center",
   },
   avatarInitialsText: {
-    color: "#1D4ED8",
+    color: "#233E86",
     fontWeight: "700",
     fontSize: 16,
   },
@@ -525,7 +525,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 1,
-    backgroundColor: '#D6E2F7',
+    backgroundColor: '#CFDAED',
   },
   mapGridHorizontal2: {
     position: 'absolute',
@@ -533,7 +533,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 1,
-    backgroundColor: '#D6E2F7',
+    backgroundColor: '#CFDAED',
   },
   mapGridVertical1: {
     position: 'absolute',
@@ -541,7 +541,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 1,
-    backgroundColor: '#D6E2F7',
+    backgroundColor: '#CFDAED',
   },
   mapGridVertical2: {
     position: 'absolute',
@@ -549,7 +549,7 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     width: 1,
-    backgroundColor: '#D6E2F7',
+    backgroundColor: '#CFDAED',
   },
   routeContainer: {
     flex: 1,
@@ -830,12 +830,12 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#2563EB',
+    backgroundColor: '#233E86',
   },
   statusPillText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#1D4ED8',
+    color: '#233E86',
   },
 });
 

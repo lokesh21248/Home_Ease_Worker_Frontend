@@ -47,7 +47,8 @@ export const Button: React.FC<ButtonProps> = ({
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      borderRadius: borderRadius.lg,
+      borderRadius: borderRadius.md,
+      minHeight: 44,
     };
 
     // Size
@@ -107,7 +108,7 @@ export const Button: React.FC<ButtonProps> = ({
   const getTextStyle = (): TextStyle => {
     let color = colors.textInverse;
 
-    if (variant === 'outline' || variant === 'ghost') {
+    if (variant === 'secondary' || variant === 'outline' || variant === 'ghost') {
       color = colors.primary;
     }
 
@@ -119,6 +120,8 @@ export const Button: React.FC<ButtonProps> = ({
       ...typography.button,
       fontSize,
       color,
+      flexShrink: 1,
+      textAlign: 'center',
     };
   };
 
@@ -126,6 +129,9 @@ export const Button: React.FC<ButtonProps> = ({
     <TouchableOpacity
       activeOpacity={0.8}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       disabled={disabled || loading}
       style={[getContainerStyle(), style]}
     >
@@ -147,6 +153,7 @@ export const Button: React.FC<ButtonProps> = ({
 
 const styles = StyleSheet.create({
   contentRow: {
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
