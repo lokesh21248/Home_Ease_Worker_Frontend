@@ -131,6 +131,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // Live Stopwatch timer
   const [secondsElapsed, setSecondsElapsed] = useState<number>(0);
+  const [clockMs, setClockMs] = useState<number | null>(null);
 
   // 4-Digit Doorstep Security PIN Verification
   const [isPinModalOpen, setIsPinModalOpen] = useState<boolean>(false);
@@ -198,8 +199,8 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
   const confirmedMinutes = Number(currentJob?.confirmedDurationMinutes ?? currentJob?.durationMinutes ?? 0) + Number(currentJob?.extendedDurationMinutes ?? 0);
   const startedAt = currentJob?.startedAt || currentJob?.timeline?.startedAt;
   const startMs = startedAt && /^\d{4}-\d{2}-\d{2}T/.test(startedAt) ? Date.parse(/[zZ]|[+-]\d{2}:?\d{2}$/.test(startedAt) ? startedAt : startedAt + '+05:30') : NaN;
-  const remainingSeconds = Number.isFinite(startMs) && confirmedMinutes > 0
-    ? Math.max(0, Math.min(confirmedMinutes * 60, Math.ceil((startMs + confirmedMinutes * 60000 - Date.now()) / 1000))) : null;
+  const remainingSeconds = clockMs !== null && Number.isFinite(startMs) && confirmedMinutes > 0
+    ? Math.max(0, Math.min(confirmedMinutes * 60, Math.ceil((startMs + confirmedMinutes * 60000 - clockMs) / 1000))) : null;
   const progress = remainingSeconds === null ? 0 : remainingSeconds / (confirmedMinutes * 60);
 
 
@@ -207,7 +208,9 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
     let interval: any;
     setSecondsElapsed(0);
     if (currentJob?.status === 'started') {
+      setClockMs(Date.now());
       interval = setInterval(() => {
+        setClockMs(Date.now());
         setSecondsElapsed((prev) => prev + 1);
       }, 1000);
     }
