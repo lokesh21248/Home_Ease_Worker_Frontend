@@ -306,17 +306,18 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
-        title="Schedule & Availability"
-        subtitle={isOnboarding ? 'Step 5 of 5 • Final Setup' : 'Configure work hours & breaks'}
+        title={isOnboarding ? "Partner Setup" : "Schedule & Availability"}
+        subtitle={isOnboarding ? 'Skills & shift setup · Final step' : 'Configure work hours & breaks'}
         showBack
         onBack={() => safeGoBack(navigation, 'MainTabs', { screen: 'HomeTab' })}
       />
 
       {isOnboarding ? (
-        <View style={styles.progressBarContainer}>
-          <View style={[styles.progressFill, { width: '100%' }]} />
+        <View style={styles.progressCard}>
+          <View style={styles.progressHeader}><Text style={styles.progressLabel}>Step 5 of 5 · Availability</Text><Text style={styles.progressPercent}>100%</Text></View>
+          <View style={styles.progressBarContainer}><View style={[styles.progressFill, { width: '100%' }]} /></View>
         </View>
       ) : null}
 
@@ -390,7 +391,7 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
         <PremiumCard style={styles.card}>
           <View style={styles.cardHeader}>
             <Ionicons name="time-outline" size={18} color={colors.primary} />
-            <Text style={styles.cardTitle}>Daily Working Hours</Text>
+            <Text style={styles.cardTitle}>Choose daily shift duration</Text>
           </View>
           <Text style={styles.cardSub}>
             Customer bookings will only be scheduled inside this shift window:
@@ -419,10 +420,14 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
           </View>
 
           {/* Quick Shift Presets */}
-          <Text style={styles.quickSlotLabel}>Quick Shift Presets:</Text>
+          <Text style={styles.quickSlotLabel}>Shift options</Text>
           <View style={styles.presetRow}>
             {[
-              { label: 'Standard (8 AM - 8 PM)', start: '08:00 AM', end: '08:00 PM' },
+              { label: '4 hrs', start: '08:00 AM', end: '12:00 PM' },
+              { label: '6 hrs', start: '08:00 AM', end: '02:00 PM' },
+              { label: '8 hrs', start: '08:00 AM', end: '04:00 PM' },
+              { label: '10 hrs', start: '08:00 AM', end: '06:00 PM' },
+              { label: '12 hrs', start: '08:00 AM', end: '08:00 PM' },
               { label: 'Morning (7 AM - 3 PM)', start: '07:00 AM', end: '03:00 PM' },
               { label: 'Full Day (9 AM - 9 PM)', start: '09:00 AM', end: '09:00 PM' },
             ].map((preset) => (
@@ -594,7 +599,7 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
           )}
         </PremiumCard>
 
-        {/* 5. Service Areas & Operating Pincodes */}
+        {/* 5. Select your work areas */}
         <PremiumCard style={styles.card}>
           <View style={styles.cardHeader}>
             <Ionicons name="location-outline" size={18} color={colors.primary} />
@@ -776,7 +781,7 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
             isSaving
               ? 'Saving Schedule...'
               : isOnboarding
-              ? 'Complete Setup & Open Dashboard'
+              ? 'Save & Finish Onboarding'
               : 'Save Availability & Hours'
           }
           size="lg"
@@ -791,12 +796,18 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
 };
 
 const styles = StyleSheet.create({
+  progressCard: { marginHorizontal: 16, marginTop: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12 },
+  progressHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  progressLabel: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.textPrimary },
+  progressPercent: { fontSize: 13, fontWeight: '700', color: colors.primary },
   container: {
     flex: 1,
     backgroundColor: colors.background,
   },
   progressBarContainer: {
-    height: 3,
+    height: 7,
+    borderRadius: 4,
+    overflow: 'hidden',
     backgroundColor: colors.border,
     width: '100%',
   },
@@ -874,7 +885,9 @@ const styles = StyleSheet.create({
   },
   daysRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-start',
+    gap: 6,
     marginBottom: spacing.sm,
   },
   dayCircle: {
@@ -954,10 +967,14 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   presetRow: {
-    gap: 6,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   presetChip: {
     paddingHorizontal: spacing.md,
+    minHeight: 44,
+    justifyContent: 'center',
     paddingVertical: 8,
     borderRadius: borderRadius.md,
     backgroundColor: colors.background,

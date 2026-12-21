@@ -198,9 +198,9 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
       <CustomHeader
-        title="Select Services"
+        title="Select Service Skills"
         subtitle={
           isOnboarding
             ? 'Step 4 of 5 • Services You Perform'
@@ -217,8 +217,9 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
       />
 
       {isOnboarding ? (
-        <View style={styles.progressBarContainer}>
-          <View style={[styles.progressFill, { width: '80%' }]} />
+        <View style={styles.progressCard}>
+          <View style={styles.progressHeader}><Text style={styles.progressLabel}>Step 4 of 5 · Select service skills</Text><Text style={styles.progressPercent}>80%</Text></View>
+          <View style={styles.progressBarContainer}><View style={[styles.progressFill, { width: '80%' }]} /></View>
         </View>
       ) : null}
 
@@ -455,12 +456,18 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
 };
 
 const styles = StyleSheet.create({
+  progressCard: { marginHorizontal: 16, marginTop: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 12 },
+  progressHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  progressLabel: { flex: 1, fontSize: 13, fontWeight: '700', color: colors.textPrimary },
+  progressPercent: { fontSize: 13, fontWeight: '700', color: colors.primary },
   container: {
     flex: 1,
     backgroundColor: '#FFFFFF',
   },
   progressBarContainer: {
-    height: 3,
+    height: 7,
+    borderRadius: 4,
+    overflow: 'hidden',
     backgroundColor: colors.border,
     width: '100%',
   },
@@ -594,7 +601,7 @@ const styles = StyleSheet.create({
   serviceRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    minHeight: 78,
+    minHeight: 74,
     backgroundColor: '#FFFFFF',
     borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.md,
@@ -627,6 +634,7 @@ const styles = StyleSheet.create({
   },
   rowBody: {
     flex: 1,
+    minWidth: 0,
   },
   checkboxBox: {
     width: 26,
@@ -659,6 +667,7 @@ const styles = StyleSheet.create({
   },
   priceRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
   },
   priceText: {
