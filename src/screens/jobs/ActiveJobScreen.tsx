@@ -688,7 +688,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
             />
           ) : (
             <PrimaryButton
-              title="Review & Complete Job"
+              title="Review & Complete Service"
               size="lg"
               fullWidth
               onPress={handleCompleteJob}
