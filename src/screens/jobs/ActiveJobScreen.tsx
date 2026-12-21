@@ -967,7 +967,7 @@ const styles = StyleSheet.create({
   progressHero: { alignItems: 'center', padding: 16, marginBottom: 12 },
   progressService: { fontSize: 14, fontWeight: '600', color: colors.textSecondary, textAlign: 'center' },
   timerRing: { width: 190, height: 190, alignSelf: 'center', marginVertical: 12 },
-  timerRingLabel: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  timerRingLabel: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
   ringDigits: { fontSize: 34, fontWeight: '800', color: colors.textPrimary, fontVariant: ['tabular-nums'], marginVertical: 4 },
   focusScroll: {
     paddingHorizontal: spacing.lg,
