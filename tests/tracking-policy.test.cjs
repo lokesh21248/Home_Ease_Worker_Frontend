@@ -334,6 +334,9 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
       if (specifier === './storageService') {
         return { storageService: mocks.storageService };
       }
+      if (specifier === './trackingOffline') {
+        return { pendingTravelFix: mocks.pendingTravelFix };
+      }
       if (specifier === './trackingPolicy') {
         return require(policyPath);
       }
@@ -346,6 +349,67 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
     fn(mod.exports, localRequire, mod, lifecyclePath, path.dirname(lifecyclePath));
     return mod.exports;
   }
+
+  test('offline GPS survives a runtime restart, rejects stale callbacks, and clears after delivery and stop', async () => {
+    const { PendingTravelFix } = require('../src/services/trackingOffline.ts');
+    const store = new Map();
+    const disk = new Map();
+    const signed = { userId: 'worker-a' };
+    const calls = [];
+    let status = 503;
+    let watches = 0;
+    let oldWatcher;
+    const original = [process.env.EXPO_PUBLIC_TRACKING_RELIABILITY_ENABLED, process.env.EXPO_PUBLIC_TRACKING_OFFLINE_BUFFER_ENABLED];
+    process.env.EXPO_PUBLIC_TRACKING_RELIABILITY_ENABLED = 'true';
+    process.env.EXPO_PUBLIC_TRACKING_OFFLINE_BUFFER_ENABLED = 'true';
+    const newManager = () => loadTrackingLifecycleModule({
+      pendingTravelFix: new PendingTravelFix(async () => ({
+        getItemAsync: async k => disk.get(k) ?? null, setItemAsync: async (k,v) => { disk.set(k,v); },
+        deleteItemAsync: async k => { disk.delete(k); },
+      })),
+      asyncStorage: {setItem: async(k,v) => store.set(k,v), getItem: async k => store.get(k), removeItem: async k => store.delete(k)},
+      expoLocation: { Accuracy: { High: 5 }, hasServicesEnabledAsync: async () => true,
+        requestForegroundPermissionsAsync: async () => ({status:'granted'}),
+        requestBackgroundPermissionsAsync: async () => ({status:'denied'}),
+        watchPositionAsync: async (_, cb) => { watches++; oldWatcher = cb; return {remove() {}}; },
+        hasStartedLocationUpdatesAsync: async () => false },
+      taskManager: {isTaskDefined: () => true}, storageService: {},
+      apiClient: {hasSignedSession: () => true, getUserId: () => signed.userId},
+      workerApiService: {publishLiveLocation: async (id,lat) => { calls.push([id,lat]); return {status}; }}
+    }).workerTrackingLifecycle;
+    const managers = [];
+    try {
+      const first = newManager(); managers.push(first);
+      await first.startTravelTracking('booking1');
+      first.startedAt = Date.now()-31000;
+      await first.checkGpsServices();
+      assert.equal(first.getStatus().state, 'WEAK_GPS');
+      await first.checkGpsServices();
+      assert.equal(watches, 2, 'only one watchdog restart per 30s window');
+      await first.handleGpsFix({latitude:17,longitude:78}, Date.now()-5000);
+      await first.handleGpsFix({latitude:17.001,longitude:78}, Date.now()-1000);
+      assert.equal(disk.size, 1);
+      clearInterval(first.gpsWatchdog); clearTimeout(first.retryTimer);
+      const second = newManager(); managers.push(second);
+      status = 200;
+      await second.startTravelTracking('booking1');
+      assert.deepEqual(calls, [['booking1',17],['booking1',17.001]]);
+      assert.equal(disk.size, 0);
+      status = 503;
+      await second.handleGpsFix({latitude:17.002,longitude:78}, Date.now());
+      await second.stopTracking('booking1','ARRIVED',false);
+      assert.equal(disk.size, 0);
+      const watcher = oldWatcher;
+      await second.startTravelTracking('booking2');
+      watcher({coords:{latitude:18,longitude:78}, timestamp: Date.now()});
+      assert.equal(second.getStatus().lastFixAt, null);
+    } finally {
+      for (const m of managers) { clearInterval(m.gpsWatchdog); clearTimeout(m.retryTimer); }
+      for (const [index,name] of ['EXPO_PUBLIC_TRACKING_RELIABILITY_ENABLED','EXPO_PUBLIC_TRACKING_OFFLINE_BUFFER_ENABLED'].entries()) {
+        if (original[index] === undefined) delete process.env[name]; else process.env[name] = original[index];
+      }
+    }
+  });
 
   test('TrackingLifecycleManager catches unexpected upload throws, coalesces newer fixes, and retries safely', async () => {
     const store = new Map();
@@ -645,4 +709,36 @@ test('strict GPS accepts only genuine, recent, strictly newer device timestamps'
     assert.equal(isFreshDeviceFix(ts, 99_000, now), false);
   assert.equal(isFreshDeviceFix(99_001, 99_000, now), true);
   assert.equal(isFreshDeviceFix(70_000, null, now), true);
+});
+
+test('persistent retry buffer isolates worker and booking, drops expired data, and retains newer pending fixes', async () => {
+  const { PendingTravelFix } = require('../src/services/trackingOffline.ts');
+  let raw = null;
+  const storage = {getItemAsync: async () => raw, setItemAsync: async (_,v) => {raw = v;}, deleteItemAsync: async () => { raw = null; }};
+  const pending = new PendingTravelFix(async () => storage);
+  const scope = {bookingId:'b1', userId:'w1'};
+  const fix = {latitude:17,longitude:78,timestamp:Date.now()-1000,heading:null,speed:null,accuracy:5};
+  const newer = {...fix, timestamp:fix.timestamp+100};
+  await Promise.all([pending.save(scope,newer),pending.save(scope,fix),pending.acknowledge(scope,fix.timestamp)]);
+  assert.deepEqual(await pending.restore(scope),newer);
+  assert.equal(await pending.restore({...scope, userId:'w2'}), null);
+  assert.equal(raw, null);
+  await pending.save(scope,fix);
+  assert.equal(await pending.restore({...scope, bookingId:'b2'}),null);
+  raw = JSON.stringify({...scope,fix:{...fix,timestamp:Date.now()-31000}});
+  assert.equal(await pending.restore(scope),null);
+  assert.equal(raw,null);
+  raw = 'corrupt';
+  assert.equal(await pending.restore(scope),null);
+  const unavailable = new PendingTravelFix(async () => {throw Error('unavailable');});
+  assert.equal(await unavailable.save(scope,fix),false);
+  assert.equal(await unavailable.restore(scope),null);
+});
+
+test('GPS watchdog detects both missing first fixes and a stalled stream', () => {
+  const { missingDeviceFix } = require('../src/services/trackingPolicy.ts');
+  assert.equal(missingDeviceFix(31000,1000,null),true);
+  assert.equal(missingDeviceFix(31000,1000,30000),false);
+  assert.equal(missingDeviceFix(62000,1000,30000),true);
+  assert.equal(missingDeviceFix(62000,null,null),false);
 });

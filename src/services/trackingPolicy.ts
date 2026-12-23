@@ -265,3 +265,9 @@ export function isFreshDeviceFix(timestamp: number, lastAccepted: number | null,
   return Number.isFinite(timestamp) && timestamp > 0 && timestamp <= now + 5_000 &&
     now - timestamp <= 30_000 && (lastAccepted === null || timestamp > lastAccepted);
 }
+
+/** Missing first fix and a stalled stream both need recovery. A network retry has its own status. */
+export function missingDeviceFix(now: number, startedAt: number | null, lastFix: number | null): boolean {
+  const anchor = lastFix ?? startedAt;
+  return anchor !== null && now - anchor >= 30_000;
+}
