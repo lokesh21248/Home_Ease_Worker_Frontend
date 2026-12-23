@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { pendingTravelFix } from './trackingOffline';
 import { Job, WorkerProfile } from '../types';
 
 const STORAGE_KEYS = {
@@ -126,8 +127,11 @@ class StorageService {
    * Clear session on logout
    */
   public async clearAuthSession(): Promise<void> {
+    await pendingTravelFix.clear();
     try {
       await AsyncStorage.multiRemove([
+        '@homeease/live-tracking/active-booking',
+        '@homeease/live-tracking/active-destination',
         STORAGE_KEYS.AUTH_TOKEN,
         STORAGE_KEYS.USER_ID,
         STORAGE_KEYS.WORKER_PROFILE,
