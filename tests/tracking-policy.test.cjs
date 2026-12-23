@@ -321,6 +321,13 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
       if (specifier === 'expo-task-manager') {
         return mocks.taskManager;
       }
+      if (specifier === 'react-native') {
+        return {
+          AppState: {
+            addEventListener: () => ({ remove: () => {} }),
+          },
+        };
+      }
       if (specifier === '../api/workerApiService') {
         return { __esModule: true, default: mocks.workerApiService };
       }
