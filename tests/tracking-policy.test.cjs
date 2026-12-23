@@ -637,3 +637,12 @@ test('apiClient.setAuthToken extracts valid UUID claim and onboarding screens re
   assert.match(workerApiSrc, /extractApiErrorMessage\(error,\s*'Failed to send OTP\./);
   assert.match(workerApiSrc, /extractApiErrorMessage\(error,\s*'Invalid OTP code\.'\)/);
 });
+
+test('strict GPS accepts only genuine, recent, strictly newer device timestamps', () => {
+  const { isFreshDeviceFix } = require('../src/services/trackingPolicy.ts');
+  const now = 100_000;
+  for (const ts of [undefined, NaN, 0, 69_999, 105_001, 99_000, 98_000])
+    assert.equal(isFreshDeviceFix(ts, 99_000, now), false);
+  assert.equal(isFreshDeviceFix(99_001, 99_000, now), true);
+  assert.equal(isFreshDeviceFix(70_000, null, now), true);
+});

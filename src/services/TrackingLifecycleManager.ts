@@ -23,6 +23,7 @@ import { apiClient, isJwtToken } from '../api/client';
 import { storageService } from './storageService';
 import {
   LatestFixBuffer,
+  isFreshDeviceFix,
   classifyUploadResponse,
   describeUpload,
   distanceMeters,
@@ -36,6 +37,7 @@ import {
 } from './trackingPolicy';
 
 export const BACKGROUND_TRACKING_TASK = 'HOMEEASE_WORKER_BACKGROUND_LOCATION';
+const RELIABILITY_ENABLED = process.env.EXPO_PUBLIC_TRACKING_RELIABILITY_ENABLED === 'true';
 const ACTIVE_BOOKING_KEY = '@homeease/live-tracking/active-booking';
 const ACTIVE_DEST_KEY = '@homeease/live-tracking/active-destination';
 
@@ -92,6 +94,7 @@ class WorkerTrackingLifecycleManager {
   private readonly buffer = new LatestFixBuffer();
   private lastSent: PendingFix | null = null;
   private lastSentAt: number | null = null;
+  private lastAcceptedFixAt: number | null = null;
   private onLocationCallback: ((loc: WorkerLocationFrame) => void) | null = null;
   private readonly statusListeners = new Set<(s: TrackingStatus) => void>();
   private status: TrackingStatus = {
@@ -187,6 +190,7 @@ class WorkerTrackingLifecycleManager {
     this.destination = dest;
     this.onLocationCallback = onLocationUpdate || null;
     this.buffer.clear();
+    this.lastAcceptedFixAt = null;
     this.lastSent = null;
     this.lastSentAt = null;
     this.retryAttempt = 0;
@@ -271,6 +275,7 @@ class WorkerTrackingLifecycleManager {
     this.destination = null;
     this.onLocationCallback = null;
     this.buffer.clear();
+    this.lastAcceptedFixAt = null;
     this.clearRetryTimer();
     if (this.gpsWatchdog) clearInterval(this.gpsWatchdog);
     this.gpsWatchdog = null;
@@ -349,7 +354,7 @@ class WorkerTrackingLifecycleManager {
         }
       }
 
-      await this.handleGpsFix(location.coords, location.timestamp || Date.now());
+      await this.handleGpsFix(location.coords, RELIABILITY_ENABLED ? location.timestamp : location.timestamp || Date.now());
     } catch (e: any) {
       console.warn('[TrackingLifecycle] background fix handling failed:', e?.message || e);
     }
@@ -368,6 +373,12 @@ class WorkerTrackingLifecycleManager {
   ): Promise<void> {
     const bookingId = this.activeBookingId;
     if (!bookingId || !coords || !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) return;
+
+    if (RELIABILITY_ENABLED) {
+      if (!isFreshDeviceFix(timestamp, this.lastAcceptedFixAt, Date.now()) ||
+          Math.abs(coords.latitude) > 90 || Math.abs(coords.longitude) > 180) return;
+      this.lastAcceptedFixAt = timestamp;
+    }
 
     const fix: PendingFix = {
       latitude: coords.latitude,

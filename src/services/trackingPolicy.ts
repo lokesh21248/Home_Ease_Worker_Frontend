@@ -259,3 +259,9 @@ export function currentStepIndex(
   if (bestDist <= passedThresholdMeters && best < steps.length - 1) return best + 1;
   return best;
 }
+
+/** Only genuine, ordered device fixes can refresh the live stream. No synthetic timestamps. */
+export function isFreshDeviceFix(timestamp: number, lastAccepted: number | null, now: number): boolean {
+  return Number.isFinite(timestamp) && timestamp > 0 && timestamp <= now + 5_000 &&
+    now - timestamp <= 30_000 && (lastAccepted === null || timestamp > lastAccepted);
+}
