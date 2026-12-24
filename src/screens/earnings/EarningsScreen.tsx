@@ -22,7 +22,7 @@ import { useApp } from '../../state/AppContext';
 
 export const EarningsScreen: React.FC = () => {
   const navigation = useNavigation();
-  const { earnings, fetchEarningsOverview } = useApp();
+  const { earnings, wallet, fetchEarningsOverview } = useApp();
 
   const [activeTab, setActiveTab] = useState<'Daily' | 'Weekly' | 'Monthly'>('Daily');
 
@@ -52,7 +52,7 @@ export const EarningsScreen: React.FC = () => {
             activeOpacity={0.8}
           >
             <Ionicons name="wallet-outline" size={16} color={colors.primary} />
-            <Text style={styles.walletHeaderBtnText}>Wallet</Text>
+            <Text style={styles.walletHeaderBtnText}>₹{wallet.availableBalance.toLocaleString()}</Text>
           </TouchableOpacity>
         }
       />
@@ -225,7 +225,7 @@ export const EarningsScreen: React.FC = () => {
 
         {/* Quick Bank & Wallet CTA */}
         <PrimaryButton
-          title="View Wallet & Transactions"
+          title="Manage Wallet & Withdrawals"
           size="lg"
           fullWidth
           onPress={() => navigation.navigate('Wallet')}
