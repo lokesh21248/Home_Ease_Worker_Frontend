@@ -16,6 +16,7 @@ import {
 } from '../types';
 import type { EarningPeriodData } from '../mock/earnings';
 import type { WalletState } from '../mock/wallet';
+import { disabledWithdrawal } from '../services/walletReadOnly';
 import type { RatingOverview } from '../mock/reviews';
 import { fcmService } from '../services/fcmService';
 import { workerApiService } from '../api/workerApiService';
@@ -298,7 +299,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Financials & Notifications (Purged fake mock numbers)
   const [earnings, setEarnings] = useState(INITIAL_EARNINGS);
-  const [wallet, setWallet] = useState<WalletState>(INITIAL_WALLET);
+  const [wallet] = useState<WalletState>(INITIAL_WALLET);
   const [reviewsOverview] = useState<RatingOverview>(INITIAL_REVIEWS);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [activeBannerAlert, setActiveBannerAlert] = useState<string | null>(null);
@@ -1855,43 +1856,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const withdrawFromWallet = (amount: number): { success: boolean; message: string } => {
-    if (amount <= 0) {
-      return { success: false, message: 'Please enter a valid amount' };
-    }
-    if (amount > wallet.availableBalance) {
-      return { success: false, message: 'Amount exceeds available balance' };
-    }
-
-    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    setWallet((prev) => ({
-      ...prev,
-      availableBalance: prev.availableBalance - amount,
-      withdrawnAmount: prev.withdrawnAmount + amount,
-      transactions: [
-        {
-          id: `tx-${Date.now()}`,
-          transactionId: `TXN-${Math.floor(1000000 + Math.random() * 9000000)}`,
-          title: `Withdrawal to ${bankDetails.bankName} (****${bankDetails.accountNumber.slice(-4)})`,
-          type: 'payout',
-          amount,
-          date: 'Today',
-          time: nowTime,
-          status: 'success',
-          paymentMethod: 'Instant IMPS Payout',
-        },
-        ...prev.transactions,
-      ],
-    }));
-
-    addNotification({
-      title: '🏦 Withdrawal Processed',
-      body: `₹${amount} has been transferred to your ${bankDetails.bankName} account.`,
-      type: 'payment',
-    });
-
-    return { success: true, message: `₹${amount} successfully transferred to your bank account.` };
-  };
+  const withdrawFromWallet = disabledWithdrawal;
 
   const markNotificationAsRead = (id: string) => {
     setNotifications((prev) =>
