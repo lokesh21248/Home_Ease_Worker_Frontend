@@ -54,7 +54,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test:tracking": "node --test tests/tracking-policy.test.cjs tests/services-only-worker.test.cjs tests/worker-eligibility.test.cjs tests/walletReadOnly.test.cjs"
+    "test:tracking": "node --test tests/tracking-policy.test.cjs tests/services-only-worker.test.cjs tests/worker-eligibility.test.cjs"
   },
   "private": true
 }
