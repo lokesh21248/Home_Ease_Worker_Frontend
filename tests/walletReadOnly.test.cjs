@@ -1,3 +1,16 @@
+// The app CI uses TypeScript's transpiler; Node 24 can also strip types directly.
+if (!process.features.typescript) {
+  const fs = require('node:fs');
+  const ts = require('typescript');
+  require.extensions['.ts'] = (module, filename) => {
+    const source = fs.readFileSync(filename, 'utf8');
+    const output = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+      fileName: filename,
+    });
+    module._compile(output.outputText, filename);
+  };
+}
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseWalletSnapshot, disabledWithdrawal } = require('../src/services/walletReadOnly.ts');
