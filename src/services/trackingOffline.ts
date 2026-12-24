@@ -17,10 +17,7 @@ function isEntry(value: Entry | null): value is Entry {
 
 function sameTrip(entry: Entry, scope: TripScope): boolean {
   if (entry.bookingId !== scope.bookingId || entry.userId !== scope.userId) return false;
-  if (scope.assignmentVersion && entry.assignmentVersion && entry.assignmentVersion !== scope.assignmentVersion) {
-    return false;
-  }
-  return true;
+  return entry.assignmentVersion === scope.assignmentVersion;
 }
 
 /** One encrypted pending point. Serialize acknowledgements, offers and logout in this JS runtime. */

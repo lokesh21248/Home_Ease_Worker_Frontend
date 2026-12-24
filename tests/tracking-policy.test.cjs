@@ -362,6 +362,7 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
     const store = new Map();
     const disk = new Map();
     const signed = { userId: 'worker-a' };
+    const sequences = [];
     const calls = [];
     let status = 503;
     let watches = 0;
@@ -382,7 +383,7 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
         hasStartedLocationUpdatesAsync: async () => false },
       taskManager: {isTaskDefined: () => true}, storageService: {},
       apiClient: {hasSignedSession: () => true, getUserId: () => signed.userId},
-      workerApiService: {publishLiveLocation: async (id,lat) => { calls.push([id,lat]); return {status}; }}
+      workerApiService: {publishLiveLocation: async (id,lat,lng,heading,speed,accuracy,timestamp,seq) => { calls.push([id,lat]); sequences.push(seq); return {status}; }}
     }).workerTrackingLifecycle;
     const managers = [];
     try {
@@ -393,6 +394,8 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
       assert.equal(first.getStatus().state, 'WEAK_GPS');
       await first.checkGpsServices();
       assert.equal(watches, 2, 'only one watchdog restart per 30s window');
+      await first.handleGpsFix({latitude:17,longitude:78}, Number.NaN);
+      assert.equal(calls.length, 0, 'do not manufacture a timestamp for a missing location fix');
       await first.handleGpsFix({latitude:17,longitude:78}, Date.now()-5000);
       await first.handleGpsFix({latitude:17.001,longitude:78}, Date.now()-1000);
       assert.equal(disk.size, 1);
@@ -402,6 +405,14 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
       await second.startTravelTracking('booking1');
       assert.deepEqual(calls, [['booking1',17],['booking1',17.001]]);
       assert.equal(disk.size, 0);
+      clearInterval(second.gpsWatchdog);
+      const restarted = newManager(); managers.push(restarted);
+      await restarted.startTravelTracking('booking1');
+      await restarted.handleGpsFix({latitude:17.001,longitude:78}, Date.now());
+      assert.equal(sequences.length, 3);
+      assert.ok(sequences[2] > sequences[1] && sequences[1] > sequences[0],
+        'a restart with no unacknowledged fix must not reset clientSequence');
+      await restarted.stopTracking('booking1','STOPPED',false);
       status = 503;
       await second.handleGpsFix({latitude:17.002,longitude:78}, Date.now());
       await second.stopTracking('booking1','ARRIVED',false);
@@ -735,6 +746,10 @@ test('persistent retry buffer isolates worker and booking, drops expired data, a
   raw = JSON.stringify({...scope,fix:{...fix,timestamp:Date.now()-31000}});
   assert.equal(await pending.restore(scope),null);
   assert.equal(raw,null);
+  await pending.save({...scope, assignmentVersion:'old'}, fix);
+  assert.equal(await pending.restore(scope), null, 'missing assignment cannot restore a scoped fix');
+  await pending.save(scope, fix);
+  assert.equal(await pending.restore({...scope, assignmentVersion:'new'}), null);
   raw = 'corrupt';
   assert.equal(await pending.restore(scope),null);
   const unavailable = new PendingTravelFix(async () => {throw Error('unavailable');});

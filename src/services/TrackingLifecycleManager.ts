@@ -550,7 +550,7 @@ class WorkerTrackingLifecycleManager {
       heading: typeof coords.heading === 'number' && coords.heading >= 0 ? coords.heading : null,
       speed: typeof coords.speed === 'number' && coords.speed >= 0 ? coords.speed : null,
       accuracy: typeof coords.accuracy === 'number' && coords.accuracy >= 0 ? coords.accuracy : null,
-      timestamp: Number.isFinite(timestamp) ? timestamp : Date.now(),
+      timestamp: RELIABILITY_ENABLED ? Math.trunc(timestamp) : Number.isFinite(timestamp) ? timestamp : Date.now(),
     };
 
     if (RELIABILITY_ENABLED) {
@@ -565,6 +565,9 @@ class WorkerTrackingLifecycleManager {
         }
         return;
       }
+      // The server remembers the previous sequence even after a successful upload
+      // has cleared SecureStore. A strictly newer device fix must survive process restart.
+      this.clientSequence = Math.max(this.clientSequence + 1, normalizedFix.timestamp);
       this.lastAcceptedFix = normalizedFix;
       this.lastAcceptedFixAt = normalizedFix.timestamp;
       this.watchRestartCount = 0;
@@ -572,7 +575,7 @@ class WorkerTrackingLifecycleManager {
 
     const fix: PendingFix = {
       ...normalizedFix,
-      ...(RELIABILITY_ENABLED ? { clientSequence: ++this.clientSequence } : {}),
+      ...(RELIABILITY_ENABLED ? { clientSequence: this.clientSequence } : {}),
     };
     this.setStatus({ lastFixAt: fix.timestamp });
 
