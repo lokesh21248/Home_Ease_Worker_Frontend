@@ -116,9 +116,8 @@ class FCMService {
       }
     }
 
-    // 3. Fallback mode (simulated permission in dev/mock environment)
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    return true;
+    // 3. Fallback when neither native push module is linked: never claim granted in production builds
+    return typeof __DEV__ !== 'undefined' && __DEV__ === true;
   }
 
   /**

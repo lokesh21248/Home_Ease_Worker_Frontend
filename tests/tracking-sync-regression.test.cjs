@@ -156,3 +156,16 @@ test('GPS acknowledgement requires a matching persisted fix and separates duplic
   assert.equal(classify(410, {code:'TRACKING_CLOSED'}), 'STOP_TRACKING');
   assert.equal(classify(503, {status:'SUCCESS', data:saved}), 'RETRY');
 });
+
+test('production builds disable simulated Firebase OTP tokens and fake push permissions', async () => {
+  const { firebaseAuthService } = loadTs('src/services/firebaseAuthService.ts');
+  await assert.rejects(() => firebaseAuthService.signInWithPhoneNumber('9876543210'), /Simulated Firebase OTP is disabled/);
+  await assert.rejects(() => firebaseAuthService.confirmVerificationCode('123456'), /disabled/);
+
+  const fbSrc = fs.readFileSync(path.join(root, 'src/services/firebaseAuthService.ts'), 'utf8');
+  assert.doesNotMatch(fbSrc, /mock_firebase_jwt_token_/);
+  assert.doesNotMatch(fbSrc, /mockValidOtp/);
+
+  const fcmSrc = fs.readFileSync(path.join(root, 'src/services/fcmService.ts'), 'utf8');
+  assert.match(fcmSrc, /typeof __DEV__ !== 'undefined' && __DEV__ === true/);
+});
