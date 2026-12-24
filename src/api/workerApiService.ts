@@ -874,7 +874,6 @@ class WorkerApiService {
    * header (which the server no longer trusts), swallowed every error, and on any failure posted the same fix a
    * second time to another endpoint. Now it returns the HTTP status so the upload loop can retry, stop or re-auth.
    */
-  private loggedFirstFixForBooking = new Set<string>();
 
   public async publishLiveLocation(
     bookingId: string,
@@ -912,14 +911,9 @@ class WorkerApiService {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         timeout: 6000,
       });
-      if (!this.loggedFirstFixForBooking.has(resolvedBookingId)) {
-        this.loggedFirstFixForBooking.add(resolvedBookingId);
-        console.log(`[Tracking] First GPS fix accepted for ${resolvedBookingId} (HTTP ${response.status})`);
-      }
       return { status: response.status, data: response.data };
     } catch (error: any) {
       const httpStatus: number | null = error?.response?.status ?? null;
-      const errMsg = error?.response?.data?.message || error?.message || 'network_error';
       const rawRetryAfter =
         error?.response?.headers?.['retry-after'] ??
         error?.response?.headers?.['Retry-After'] ??
@@ -928,9 +922,6 @@ class WorkerApiService {
       const retryAfterSeconds = Number.isFinite(parsedRetryAfter) && parsedRetryAfter > 0
         ? parsedRetryAfter
         : undefined;
-      console.warn(
-        `[Tracking] GPS upload failed for ${resolvedBookingId}: HTTP ${httpStatus ?? 'NETWORK'} (${errMsg})`
-      );
       return { status: httpStatus, data: error?.response?.data ?? null, retryAfterSeconds };
     }
   }
@@ -940,7 +931,6 @@ class WorkerApiService {
    */
   public async stopTrackingSession(bookingId: string, reason: string = 'STOPPED'): Promise<TrackingCallResult> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
-    this.loggedFirstFixForBooking.delete(resolvedBookingId);
     if (!resolvedBookingId) {
       return { status: 400, data: { error: 'bookingId is required for GPS upload' } };
     }

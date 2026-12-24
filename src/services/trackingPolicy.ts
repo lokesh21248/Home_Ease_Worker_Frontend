@@ -28,6 +28,45 @@ export function classifyUploadResponse(status: number | null | undefined): Uploa
   return 'DROP_FRAME';
 }
 
+/** Interpret both the core response and the GPS service's persisted snapshot.
+ * A duplicate is one rejected point. Other conflicts can terminate the assignment.
+ */
+export function classifyGpsReceipt(
+  http: number | null,
+  body: unknown,
+  bookingId: string,
+  fix: Pick<PendingFix, 'timestamp' | 'clientSequence'>,
+  strict: boolean,
+): UploadOutcome {
+  const response = body && typeof body === 'object' ? body as Record<string, unknown> : {};
+  const status = response.status;
+  if (http === 409 && (status === 'DUPLICATE_REJECTED' || response.code === 'DUPLICATE_REJECTED')) {
+    return 'DROP_FRAME';
+  }
+  const result = classifyUploadResponse(http);
+  if (result !== 'OK') return result;
+  if (status === 'DUPLICATE_REJECTED' || status === 'TELEPORT_REJECTED' || status === 'INVALID_ACCURACY') {
+    return 'DROP_FRAME';
+  }
+  if (status === 'ARRIVED' || status === 'CANCELLED' || status === 'STOPPED' || status === 'COMPLETED') {
+    return 'STOP_TRACKING';
+  }
+  if (response.success === false || response.trackingActive === false || status === 'ERROR') return 'RETRY';
+  if (!strict) return 'OK';
+  const validSequence = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
+  if (response.success === true && response.trackingActive === true && validSequence(response.sequenceNumber)) {
+    return 'OK';
+  }
+  if (status !== 'SUCCESS' || !response.data || typeof response.data !== 'object') return 'RETRY';
+  const saved = response.data as Record<string, unknown>;
+  if (saved.bookingId !== bookingId || saved.trackingActive === false || !validSequence(saved.sequenceNumber)) {
+    return 'RETRY';
+  }
+  if (saved.timestamp !== fix.timestamp ||
+      (saved.clientSequence != null && saved.clientSequence !== fix.clientSequence)) return 'DROP_FRAME';
+  return 'OK';
+}
+
 /** Exponential backoff: 2 s, 4 s, 8 s, 16 s, then 30 s ceiling. Deterministic (no jitter) for testability. */
 export function nextBackoffMs(attempt: number): number {
   const n = Math.max(0, Math.floor(attempt));

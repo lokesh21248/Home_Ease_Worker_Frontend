@@ -137,3 +137,22 @@ test('workerApiService source wires clientSequence, Retry-After header, and zero
   assert.match(src, /retryAfterSeconds/);
   assert.doesNotMatch(src, /console\.(log|warn|error)\([^)]*Authorization/);
 });
+
+test('GPS acknowledgement requires a matching persisted fix and separates duplicate conflict from closure', () => {
+  const { classifyGpsReceipt } = loadTs('src/services/trackingPolicy.ts');
+  const fix = {timestamp: 12345000, clientSequence: 9};
+  const classify = (status, body) => classifyGpsReceipt(status, body, 'b1', fix, true);
+  const saved = {...fix, bookingId:'b1', sequenceNumber:12};
+  assert.equal(classify(200, {status:'SUCCESS', data:saved}), 'OK');
+  assert.equal(classify(200, {success:true, trackingActive:true, sequenceNumber:12}), 'OK');
+  assert.equal(classify(200, {success:true, trackingActive:true}), 'RETRY');
+  assert.equal(classify(200, {success:false, status:'NOT_FOUND'}), 'RETRY');
+  assert.equal(classify(200, {status:'SUCCESS', data:{...saved, bookingId:'b2'}}), 'RETRY');
+  assert.equal(classify(200, {status:'SUCCESS', data:{...saved, timestamp:1}}), 'DROP_FRAME');
+  assert.equal(classify(200, {status:'SUCCESS', data:{...saved, clientSequence:8}}), 'DROP_FRAME');
+  assert.equal(classify(200, null), 'RETRY');
+  assert.equal(classify(409, {status:'DUPLICATE_REJECTED'}), 'DROP_FRAME');
+  assert.equal(classify(409, {code:'TRACKING_NOT_ACTIVE'}), 'STOP_TRACKING');
+  assert.equal(classify(410, {code:'TRACKING_CLOSED'}), 'STOP_TRACKING');
+  assert.equal(classify(503, {status:'SUCCESS', data:saved}), 'RETRY');
+});

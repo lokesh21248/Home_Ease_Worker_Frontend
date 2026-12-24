@@ -383,7 +383,8 @@ test('worker app tracks job.status changes, resumes travelling GPS on relaunch, 
         hasStartedLocationUpdatesAsync: async () => false },
       taskManager: {isTaskDefined: () => true}, storageService: {},
       apiClient: {hasSignedSession: () => true, getUserId: () => signed.userId},
-      workerApiService: {publishLiveLocation: async (id,lat,lng,heading,speed,accuracy,timestamp,seq) => { calls.push([id,lat]); sequences.push(seq); return {status}; }}
+      workerApiService: {publishLiveLocation: async (id,lat,lng,heading,speed,accuracy,timestamp,seq) => { calls.push([id,lat]); sequences.push(seq);
+        return {status, data: {status:'SUCCESS', data:{bookingId:id, timestamp, clientSequence:seq, sequenceNumber:calls.length}}}; }}
     }).workerTrackingLifecycle;
     const managers = [];
     try {

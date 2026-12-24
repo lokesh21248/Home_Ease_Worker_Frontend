@@ -28,7 +28,7 @@ import {
   isFreshDeviceFix,
   missingDeviceFix,
   MISSING_FIX_RECOVERY_MS,
-  classifyUploadResponse,
+  classifyGpsReceipt,
   clampRecommendedUploadInterval,
   describeUpload,
   distanceMeters,
@@ -677,7 +677,7 @@ class WorkerTrackingLifecycleManager {
       responseData = res.data;
       retryAfterSeconds = res.retryAfterSeconds;
       serverError = res.data?.message || res.data?.error;
-      outcome = classifyUploadResponse(res.status);
+      outcome = classifyGpsReceipt(res.status, res.data, bookingId, fix, RELIABILITY_ENABLED);
       if (generation === this.generation && trip && (outcome === 'OK' || outcome === 'DROP_FRAME')) {
         await pendingTravelFix.acknowledge(trip, fix.timestamp);
       }
@@ -693,7 +693,10 @@ class WorkerTrackingLifecycleManager {
       return;
     }
     // Log the first result of a trip and every failure: status and cause only, never the token or coordinates.
-    const result = describeUpload(status, serverError);
+    const result = describeUpload(
+      outcome === 'DROP_FRAME' ? 422 : outcome === 'RETRY' && status && status < 300 ? 503 : status,
+      serverError,
+    );
     if (!this.firstUploadLogged) {
       this.firstUploadLogged = true;
       console.log(`[TrackingLifecycle] first GPS upload: HTTP ${status ?? 'none'} (${result.cause})`);
