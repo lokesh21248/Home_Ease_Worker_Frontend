@@ -27,15 +27,11 @@ import { safeGoBack } from '../../utils/navigationHelper';
 type Props = NativeStackScreenProps<RootStackParamList, 'OtpVerification'>;
 
 export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { phoneNumber, countryCode, channel = 'sms', otpId: initialId } = route.params;
-  const [otpId, setOtpId] = useState(initialId || '');
-  const resendSeconds = channel === 'whatsapp' ? 60 : 30;
-  const busy = useRef(false);
-  const [resending, setResending] = useState(false);
+  const { phoneNumber, countryCode } = route.params;
   const { setIsAuthenticated, updateWorkerProfile, fetchWorkerProfile } = useApp();
 
   const [otp, setOtp] = useState<string[]>(['', '', '', '', '', '']);
-  const [timer, setTimer] = useState<number>(resendSeconds);
+  const [timer, setTimer] = useState<number>(30);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
 
@@ -54,7 +50,7 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
   const handleOtpChange = (text: string, index: number) => {
     setErrorMessage('');
     const newOtp = [...otp];
-    newOtp[index] = text.replace(/\D/g, '').slice(-1);
+    newOtp[index] = text;
     setOtp(newOtp);
 
     if (text.length > 0 && index < 5) {
@@ -71,14 +67,12 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
   };
 
   const handleVerify = async () => {
-    if (busy.current) return;
     const fullOtp = otp.join('');
-    if (!/^\d{6}$/.test(fullOtp)) {
+    if (fullOtp.length !== 6) {
       setErrorMessage('Please enter the complete 6-digit OTP code.');
       return;
     }
 
-    busy.current = true;
     try {
       setIsVerifying(true);
       setErrorMessage('');
@@ -86,9 +80,7 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
 
       // The worker must hold a real backend-issued JWT and identity.
       // A simulated Firebase token is not accepted by Spring Boot tracking.
-      if (!/^\+91[6-9]\d{9}$/.test(fullPhone)) throw new Error('Go back and enter a valid phone number.');
-      if (channel === 'whatsapp' && !otpId) throw new Error('Request a new WhatsApp code.');
-      const verifyResult = await workerApiService.verifyOtp(fullPhone, fullOtp, channel, otpId);
+      const verifyResult = await workerApiService.verifyOtp(fullPhone, fullOtp);
       const token = verifyResult?.token;
       const userId = verifyResult?.userId;
       if (!isJwtToken(token) || !isValidUuid(userId)) {
@@ -130,30 +122,19 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
     } catch (err: any) {
       setIsVerifying(false);
       setErrorMessage(err?.message || 'Invalid verification code. Please re-enter.');
-    } finally {
-      busy.current = false;
     }
   };
 
   const handleResend = async () => {
-    if (timer > 0 || busy.current) return;
-    busy.current = true;
-    setResending(true);
+    if (timer > 0) return;
     try {
       const fullPhone = `${countryCode || '+91'}${phoneNumber}`;
-      if (!/^\+91[6-9]\d{9}$/.test(fullPhone)) throw new Error('Go back and enter a valid phone number.');
-      const sent = await workerApiService.sendOtp(fullPhone, channel);
-      if (channel === 'whatsapp' && !sent.otpId) throw new Error('Unable to start WhatsApp verification.');
-      setOtpId(sent.otpId || '');
-      setTimer(resendSeconds);
-      setErrorMessage('');
+      await workerApiService.sendOtp(fullPhone);
+      setTimer(30);
       setOtp(['', '', '', '', '', '']);
       inputRefs.current[0]?.focus();
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Failed to resend code.');
-    } finally {
-      busy.current = false;
-      setResending(false);
+    } catch {
+      setErrorMessage('Failed to resend code.');
     }
   };
 
@@ -176,7 +157,7 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
             </View>
             <Text style={styles.title}>Enter 6-Digit Code</Text>
             <Text style={styles.subtitle}>
-              {`Requested via ${channel === 'whatsapp' ? 'WhatsApp' : 'SMS'} for `}
+              Sent to{' '}
               <Text style={styles.phoneHighlight}>
                 {countryCode} {phoneNumber}
               </Text>
@@ -232,10 +213,10 @@ export const OtpVerificationScreen: React.FC<Props> = ({ navigation, route }) =>
 
             {/* Resend Timer */}
             <View style={styles.resendRow}>
-              <Text style={styles.resendLabel}>Didn’t receive the {channel === 'whatsapp' ? 'WhatsApp code' : 'SMS'}?</Text>
+              <Text style={styles.resendLabel}>Didn’t receive the SMS?</Text>
               <TouchableOpacity
                 onPress={handleResend}
-                disabled={timer > 0 || resending || isVerifying}
+                disabled={timer > 0}
                 activeOpacity={0.7}
               >
                 <Text style={[styles.resendLink, timer > 0 && styles.resendDisabled]}>
