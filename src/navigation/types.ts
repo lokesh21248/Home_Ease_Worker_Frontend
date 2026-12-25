@@ -13,7 +13,7 @@ export type RootStackParamList = {
   // Onboarding & Auth Flow
   Splash: undefined;
   Login: undefined;
-  OtpVerification: { phoneNumber: string; countryCode: string };
+  OtpVerification: { phoneNumber: string; countryCode: string; channel?: 'sms' | 'whatsapp'; otpId?: string };
   CreateAccount: { phoneNumber: string };
   ProfileSetup: undefined;
   DocumentUpload: { isOnboarding?: boolean };

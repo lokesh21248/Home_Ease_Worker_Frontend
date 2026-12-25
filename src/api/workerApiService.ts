@@ -172,12 +172,18 @@ class WorkerApiService {
   /**
    * 1.1 Send OTP: POST /auth/otp/send
    */
-  public async sendOtp(phoneNumber: string): Promise<{ success: boolean; message: string }> {
+  public async whatsappAvailable(): Promise<boolean> {
+    const response = await apiClient.get('/auth/whatsapp/status');
+    return response.data?.available === true;
+  }
+
+  public async sendOtp(phoneNumber: string, channel: 'sms' | 'whatsapp' = 'sms'): Promise<{ success: boolean; message: string; otpId?: string }> {
     try {
-      const response = await apiClient.post(API_ENDPOINTS.AUTH.SEND_OTP, { phoneNumber });
+      const response = await apiClient.post(channel === 'whatsapp' ? '/auth/whatsapp/send' : API_ENDPOINTS.AUTH.SEND_OTP, channel === 'whatsapp' ? { phoneNumber, consent: true } : { phoneNumber });
       return {
         success: true,
-        message: response.data?.message || 'OTP sent successfully to your mobile number.',
+        message: response.data?.message || 'Verification code requested.',
+        otpId: response.data?.otpId ?? response.data?.data?.otpId,
       };
     } catch (error: any) {
       const msg = extractApiErrorMessage(error, 'Failed to send OTP. Please check your network.');
@@ -189,21 +195,17 @@ class WorkerApiService {
   /**
    * 1.2 Verify OTP: POST /auth/otp/verify
    */
-  public async verifyOtp(phoneNumber: string, otpCode: string): Promise<VerifyOtpResponse> {
+  public async verifyOtp(phoneNumber: string, otpCode: string, channel: 'sms' | 'whatsapp' = 'sms', otpId?: string): Promise<VerifyOtpResponse> {
     try {
-      const response = await apiClient.post<any>(API_ENDPOINTS.AUTH.VERIFY_OTP, {
+      const response = await apiClient.post<any>(channel === 'whatsapp' ? '/auth/whatsapp/verify' : API_ENDPOINTS.AUTH.VERIFY_OTP, {
         phoneNumber,
         otpCode,
+        ...(channel === 'whatsapp' ? { otpId } : {}),
       });
 
       const data = response.data?.data || response.data;
-      if (data?.token) {
-        apiClient.setAuthToken(data.token);
-      }
-      if (data?.userId) {
-        apiClient.setUserId(data.userId);
-      }
-
+      if (data?.role === 'ADMIN') throw new Error('Use the admin portal to sign in.');
+      // The screen validates the JWT and user ID before installing the session.
       return data;
     } catch (error: any) {
       const msg = extractApiErrorMessage(error, 'Invalid OTP code.');
