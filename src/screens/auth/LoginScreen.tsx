@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import {
   View,
   Text,
@@ -27,17 +27,9 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
   const [phoneNumber, setPhoneNumber] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [whatsappAvailable, setWhatsappAvailable] = useState(false);
-  const sending = useRef(false);
-  useEffect(() => {
-    let active = true;
-    workerApiService.whatsappAvailable().then((available) => { if (active) setWhatsappAvailable(available); }).catch(() => {});
-    return () => { active = false; };
-  }, []);
   const phoneInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
-  const handleContinue = async (channel: 'sms' | 'whatsapp' = 'sms') => {
-    if (sending.current) return;
+  const handleContinue = async () => {
     setError('');
     const cleanNumber = phoneNumber.replace(/\D/g, '');
 
@@ -46,34 +38,28 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
       return;
     }
 
-    if (!/^[6-9]\d{9}$/.test(cleanNumber)) {
+    if (cleanNumber.length !== 10) {
       setError('Please enter a valid 10-digit mobile number.');
       return;
     }
 
-    sending.current = true;
     try {
       setIsLoading(true);
       const fullNumber = `${countryCode}${cleanNumber}`;
 
       // Fail visibly if the OTP backend is unavailable. Mock Firebase tokens
       // cannot authenticate GPS, booking transitions, or WebSocket topics.
-      const sent = await workerApiService.sendOtp(fullNumber, channel);
-      if (channel === 'whatsapp' && !sent.otpId) throw new Error('Unable to start WhatsApp verification.');
+      await workerApiService.sendOtp(fullNumber);
 
       setIsLoading(false);
 
       navigation.navigate('OtpVerification', {
         phoneNumber: cleanNumber,
         countryCode,
-        channel,
-        otpId: sent.otpId,
       });
     } catch (err: any) {
       setIsLoading(false);
       setError(err?.message || 'Failed to send OTP. Please try again.');
-    } finally {
-      sending.current = false;
     }
   };
 
@@ -137,8 +123,8 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
             {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
             <PrimaryButton
-              title={whatsappAvailable ? 'Send code via WhatsApp' : 'Send Verification Code'}
-              onPress={() => handleContinue(whatsappAvailable ? 'whatsapp' : 'sms')}
+              title="Send Verification Code"
+              onPress={handleContinue}
               size="lg"
               fullWidth
               loading={isLoading}
@@ -146,14 +132,6 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
               style={styles.continueBtn}
             />
 
-            {whatsappAvailable && (
-              <>
-                <TouchableOpacity accessibilityRole="button" disabled={isLoading} onPress={() => handleContinue('sms')} style={{ padding: 12, alignItems: 'center' }}>
-                  <Text style={styles.linkText}>Send code via SMS instead</Text>
-                </TouchableOpacity>
-                <Text style={styles.termsText}>By choosing WhatsApp, you request a one-time login message to this number.</Text>
-              </>
-            )}
             <View style={styles.termsBox}>
               <Text style={styles.termsText}>
                 By signing in, you agree to our{' '}
