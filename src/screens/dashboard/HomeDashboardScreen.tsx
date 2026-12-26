@@ -75,7 +75,7 @@ export const HomeDashboardScreen: React.FC = () => {
   // phone, or a comparison of IDs, never decides "Online" or "Complete setup".
   const availability = describeAvailability(eligibility);
   const isOnline = availability.switchOn;
-  const SETUP_CODES = ['KYC_NOT_VERIFIED', 'NO_SERVICES', 'NO_WORKING_PINCODES'];
+  const SETUP_CODES = ['KYC_NOT_VERIFIED', 'NO_SERVICES'];
   const setupMissing = availability.missing.filter((m) => SETUP_CODES.includes(m.code));
   const needsPartnerSetup = setupMissing.length > 0;
 
@@ -171,7 +171,7 @@ export const HomeDashboardScreen: React.FC = () => {
   const actionDescription = requestsCount > 0
     ? (requestsCount === 1 ? '1 request is waiting for your response.' : String(requestsCount) + ' requests are waiting for your response.')
     : isOnline
-      ? 'Keep this app running and check that your services and pincodes are selected.'
+      ? 'Keep this app running and check that your services are selected and location is enabled.'
       : 'Switch on availability above when you are ready to work.';
 
   return (

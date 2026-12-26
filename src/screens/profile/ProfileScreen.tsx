@@ -74,10 +74,10 @@ export const ProfileScreen: React.FC = () => {
     },
     {
       id: 'pincodes',
-      title: 'Service Areas & Pincodes',
+      title: 'Preferred Areas (Optional)',
       subtitle: worker.workingPincodes && worker.workingPincodes.length > 0
-        ? `${worker.workingPincodes.length} pincodes active (${worker.workingPincodes.slice(0, 3).join(', ')}${worker.workingPincodes.length > 3 ? '...' : ''})`
-        : 'Active service areas configured',
+        ? `Optional preference (${worker.workingPincodes.slice(0, 3).join(', ')}${worker.workingPincodes.length > 3 ? '...' : ''})`
+        : 'Optional — eligible bookings match by location & service',
       icon: 'location-outline' as const,
       onPress: () => navigation.navigate('AvailabilitySetup', { isOnboarding: false }),
     },
@@ -240,17 +240,17 @@ export const ProfileScreen: React.FC = () => {
           </View>
         </PremiumCard>
 
-        {/* Service Areas & Operating Pincodes Preview Card */}
+        {/* Optional Preferred Areas Preview Card */}
         <PremiumCard style={styles.card}>
           <View style={styles.sectionHeaderBetween}>
-            <Text style={styles.sectionTitle}>Operating Pincodes</Text>
+            <Text style={styles.sectionTitle}>Preferred Areas (Optional)</Text>
             <TouchableOpacity
               onPress={() => navigation.navigate('AvailabilitySetup', { isOnboarding: false })}
               style={styles.editLinkBtn}
               activeOpacity={0.7}
             >
               <Ionicons name="pencil" size={12} color={colors.primary} />
-              <Text style={styles.editLinkText}>Edit Areas</Text>
+              <Text style={styles.editLinkText}>Manage</Text>
             </TouchableOpacity>
           </View>
           <View style={styles.pincodeChipsRow}>
@@ -267,8 +267,8 @@ export const ProfileScreen: React.FC = () => {
                 style={styles.emptyTradesBtn}
                 activeOpacity={0.7}
               >
-                <Ionicons name="location-outline" size={16} color={colors.primary} />
-                <Text style={styles.emptyTradesText}>+ Configure Operating Pincodes</Text>
+                <Ionicons name="navigate-outline" size={16} color={colors.primary} />
+                <Text style={styles.emptyTradesText}>No area restriction set (optional)</Text>
               </TouchableOpacity>
             )}
           </View>

@@ -80,11 +80,11 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
   const [hasBreak, setHasBreak] = useState<boolean>(true);
   const [isOnline, setIsOnline] = useState<boolean>(worker.availability.isOnline);
 
-  // Operating Pincodes & Service Areas state
+  // Optional preferred areas state (no hardcoded default or forced minimum)
   const [pincodesList, setPincodesList] = useState<string[]>(
     worker.workingPincodes && worker.workingPincodes.length > 0
       ? worker.workingPincodes
-      : ['500081', '500072', '500032', '500033', '500034', '500104']
+      : []
   );
   const [newPincode, setNewPincode] = useState('');
   const [pincodeError, setPincodeError] = useState('');
@@ -198,11 +198,8 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
   };
 
   const handleRemovePincode = (codeToRemove: string) => {
-    if (pincodesList.length <= 1) {
-      Alert.alert('Minimum Required', 'At least 1 active working pincode is required for dispatch.');
-      return;
-    }
     setPincodesList((prev) => prev.filter((p) => p !== codeToRemove));
+    if (pincodeError) setPincodeError('');
   };
 
   const handleFinish = async () => {
@@ -244,11 +241,16 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
         await submitKycRegistration(kycPayload);
       }
 
-      // Save working pincodes so backend presence & dispatch match this worker immediately upon going online
-      const savedPins = await updateWorkingPincodes(pincodesList);
-      if (!savedPins) {
-        Alert.alert('Save Failed', 'Unable to save your working pincodes to the server. Please try again.');
-        return;
+      // Preferred pincodes are optional on the worker app; persist only when modified
+      // so workers are not blocked by client-side pincode requirements or default lists.
+      const prevPins = [...(worker.workingPincodes || [])].map((p) => p.trim()).filter(Boolean).sort().join(',');
+      const nextPins = [...pincodesList].map((p) => p.trim()).filter(Boolean).sort().join(',');
+      if (nextPins !== prevPins) {
+        const savedPins = await updateWorkingPincodes(pincodesList);
+        if (!savedPins) {
+          Alert.alert('Save Failed', 'Unable to update your preferred areas on the server. Please try again.');
+          return;
+        }
       }
 
       const schedulePayload: DaySchedule[] = ALL_DAYS.map((day) => {
@@ -599,32 +601,43 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
           )}
         </PremiumCard>
 
-        {/* 5. Select your work areas */}
+        {/* 5. Optional preferred areas (no worker-side pincode restriction) */}
         <PremiumCard style={styles.card}>
           <View style={styles.cardHeader}>
             <Ionicons name="location-outline" size={18} color={colors.primary} />
-            <Text style={styles.cardTitle}>Service Areas & Operating Pincodes</Text>
+            <Text style={styles.cardTitle}>Preferred Areas (Optional)</Text>
           </View>
           <Text style={styles.cardSub}>
-            Bookings created in these postal pincodes will match and dispatch to your account:
+            Optional only — workers are not restricted to specific pincodes on this app. Leave blank to rely on your live GPS location, service skills, and availability (server-side matching rules still apply).
           </Text>
 
           {/* Active Pincodes Badges */}
-          <View style={styles.pincodesGrid}>
-            {pincodesList.map((code) => (
-              <View key={code} style={styles.pincodeBadge}>
-                <Ionicons name="location" size={12} color={colors.primary} />
-                <Text style={styles.pincodeText}>{code}</Text>
-                <TouchableOpacity
-                  onPress={() => handleRemovePincode(code)}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  style={styles.pincodeRemoveBtn}
-                >
-                  <Ionicons name="close" size={12} color={colors.textSecondary} />
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
+          {pincodesList.length > 0 ? (
+            <View style={styles.pincodesGrid}>
+              {pincodesList.map((code) => (
+                <View key={code} style={styles.pincodeBadge}>
+                  <Ionicons name="location" size={12} color={colors.primary} />
+                  <Text style={styles.pincodeText}>{code}</Text>
+                  <TouchableOpacity
+                    onPress={() => handleRemovePincode(code)}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    style={styles.pincodeRemoveBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove area code ${code}`}
+                  >
+                    <Ionicons name="close" size={12} color={colors.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.noTimeOffBox}>
+              <Ionicons name="navigate-outline" size={16} color={colors.primary} />
+              <Text style={styles.noTimeOffText}>
+                No preferred area codes added. Eligible nearby bookings use your live location.
+              </Text>
+            </View>
+          )}
 
           {/* Add Pincode Input */}
           <View style={styles.addPincodeRow}>
