@@ -26,7 +26,7 @@ import { safeGoBack } from '../../utils/navigationHelper';
 
 export const JobRequestsScreen: React.FC = () => {
   const navigation = useNavigation();
-  const { jobRequests, acceptJob, rejectJob, fetchJobRequests } = useApp();
+  const { jobRequests, jobRequestsError, acceptJob, rejectJob, fetchJobRequests } = useApp();
 
   const [activeFilter, setActiveFilter] = useState<'All' | 'Nearby' | 'High Pay'>('All');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -151,13 +151,23 @@ export const JobRequestsScreen: React.FC = () => {
           />
         )}
         ListEmptyComponent={
-          <EmptyState
-            icon="checkmark-circle-outline"
-            title="All Caught Up!"
-            description="There are no pending requests right now. Keep your app online to receive automatic dispatches."
-            actionLabel="Check for New Leads"
-            onAction={handleRefresh}
-          />
+          jobRequestsError ? (
+            <EmptyState
+              icon="alert-circle-outline"
+              title="Unable to Load Requests"
+              description={`${jobRequestsError.status ? `HTTP ${jobRequestsError.status}: ` : ''}${jobRequestsError.message}`}
+              actionLabel="Retry"
+              onAction={handleRefresh}
+            />
+          ) : (
+            <EmptyState
+              icon="checkmark-circle-outline"
+              title="All Caught Up!"
+              description="There are no pending requests right now. Keep your app online to receive automatic dispatches."
+              actionLabel="Check for New Leads"
+              onAction={handleRefresh}
+            />
+          )
         }
       />
     </SafeAreaView>

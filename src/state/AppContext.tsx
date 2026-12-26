@@ -18,12 +18,16 @@ import type { EarningPeriodData } from '../mock/earnings';
 import type { WalletState } from '../mock/wallet';
 import type { RatingOverview } from '../mock/reviews';
 import { fcmService } from '../services/fcmService';
-import { workerApiService } from '../api/workerApiService';
+import {
+  workerApiService,
+  classifyBookingRequestError,
+  type BookingRequestsApiError,
+} from '../api/workerApiService';
 import { apiClient, isJwtToken } from '../api/client';
 import { storageService } from '../services/storageService';
 import { alertFeedbackService } from '../services/alertFeedbackService';
 import { resolveBookingUuid } from '../utils/uuid';
-import { mapBackendBookingToJob } from '../utils/bookingMapper';
+import { mapBackendBookingToJob, isJobOfferExpired } from '../utils/bookingMapper';
 import { hasScheduleOverlapWithBuffer } from '../utils/schedule';
 import { locationService, LocationData, GpsStatus } from '../services/locationService';
 import { workerTrackingLifecycle } from '../services/TrackingLifecycleManager';
@@ -35,7 +39,7 @@ import {
   type WorkerEligibility,
 } from '../services/workerEligibility';
 import { clearReasonMessage, reconcileActiveJob } from '../services/jobReconcile';
-import { Alert, Linking } from 'react-native';
+import { Alert, AppState, Linking } from 'react-native';
 import { router } from 'expo-router';
 
 interface AppContextType {
@@ -92,6 +96,8 @@ interface AppContextType {
 
   // Jobs
   jobRequests: Job[];
+  jobRequestsLoading: boolean;
+  jobRequestsError: BookingRequestsApiError | null;
   activeJob: Job | null;
   completedJobs: Job[];
   fetchJobRequests: () => Promise<void>;
@@ -272,12 +278,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Jobs State (Live from backend, purged mock data)
   const [jobRequests, setJobRequests] = useState<Job[]>([]);
+  const [jobRequestsLoading, setJobRequestsLoading] = useState<boolean>(false);
+  const [jobRequestsError, setJobRequestsError] = useState<BookingRequestsApiError | null>(null);
   const [activeJob, setActiveJob] = useState<Job | null>(null);
   const [completedJobs, setCompletedJobs] = useState<Job[]>([]);
+  const primaryZoneRef = React.useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    primaryZoneRef.current = workingPincodes[0] || worker.workingPincodes?.[0] || undefined;
+  }, [workingPincodes, worker.workingPincodes]);
 
   // Bookings this worker is accepting or has accepted. A poll or push that was already in
   // flight can still list one, and offering it again leads to a rejected second accept.
   const claimedBookingIdsRef = React.useRef(new Set<string>());
+  const alertedDispatchIdsRef = React.useRef(new Set<string>());
 
   // Bidirectional sync with useWorkerStore for unified Expo Router state
   useEffect(() => {
@@ -642,11 +656,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const currentToken = apiClient.getAuthToken();
-        if (currentToken && (userId || workerId)) {
-          storageService.saveAuthSession(currentToken, userId || workerId, {
+        if (currentToken && userId) {
+          storageService.saveAuthSession(currentToken, userId, {
             ...worker,
             id: workerId || worker.id,
-            userId: userId || worker.userId,
+            userId,
             name: fullName,
             phone,
             email,
@@ -673,34 +687,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   /**
    * Fetch Live Pending Requests: GET /workers/bookings/requests
-   * Maps incoming booking payloads directly into verified Job objects.
+   * Distinguishes genuine HTTP 200 empty arrays from auth/HTTP/network failures.
    */
   const fetchJobRequests = async () => {
+    setJobRequestsLoading(true);
     try {
       const backendRequests = await workerApiService.getJobRequests();
-      if (Array.isArray(backendRequests)) {
-        // Deduplicate by stable bookingId to prevent duplicate React keys when backend returns repeated entries
-        const seen = new Set<string>();
-        const mappedJobs = backendRequests
-          .map(mapBackendBookingToJob)
-          .filter((j) => {
-            const key = j.bookingId || j.id;
-            if (!key || seen.has(key) || claimedBookingIdsRef.current.has(key)) return false;
-            seen.add(key);
-            return true;
-          });
-        setJobRequests((prev) => {
-          const prevIds = new Set(prev.map((j) => j.bookingId || j.id));
-          const hasNew = mappedJobs.some((j) => !prevIds.has(j.bookingId || j.id));
-          if (hasNew && mappedJobs.length > 0) {
-            alertFeedbackService.playJobAlertFeedback();
-            setActiveBannerAlert(`⚡ New job dispatch available: ${mappedJobs[0].serviceName}`);
+      setJobRequestsError(null);
+      const seen = new Set<string>();
+      const mappedJobs = backendRequests
+        .map(mapBackendBookingToJob)
+        .filter((j) => {
+          const key = resolveBookingUuid(j.bookingId, j.id);
+          if (!key || seen.has(key) || claimedBookingIdsRef.current.has(key) || isJobOfferExpired(j)) {
+            return false;
           }
-          return mappedJobs;
+          seen.add(key);
+          return true;
         });
+      setJobRequests((prev) => {
+        const prevIds = new Set(prev.map((j) => resolveBookingUuid(j.bookingId, j.id)));
+        const freshUnalerted = mappedJobs.find((j) => {
+          const idKey = resolveBookingUuid(j.bookingId, j.id);
+          return !prevIds.has(idKey) && !alertedDispatchIdsRef.current.has(idKey);
+        });
+        if (freshUnalerted) {
+          alertedDispatchIdsRef.current.add(resolveBookingUuid(freshUnalerted.bookingId, freshUnalerted.id));
+          alertFeedbackService.playJobAlertFeedback();
+          setActiveBannerAlert(`⚡ New job dispatch available: ${freshUnalerted.serviceName}`);
+        }
+        return mappedJobs;
+      });
+    } catch (err: any) {
+      const classified = classifyBookingRequestError(err);
+      setJobRequestsError(classified);
+      if (classified.kind === 'AUTH_REQUIRED' || classified.kind === 'FORBIDDEN') {
+        setJobRequests([]);
       }
-    } catch (err) {
-      console.warn('[AppContext] fetchJobRequests notice:', err);
+      console.warn('[AppContext] fetchJobRequests failed:', {
+        kind: classified.kind,
+        status: classified.status,
+        code: classified.code,
+      });
+    } finally {
+      setJobRequestsLoading(false);
     }
   };
 
@@ -731,19 +761,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (authSession.token && authSession.userId && isJwtToken(authSession.token)) {
           apiClient.setAuthToken(authSession.token);
           apiClient.setUserId(authSession.userId);
-          setIsAuthenticated(true);
-          if (authSession.workerProfile) {
-            setWorker(authSession.workerProfile);
+          // Only hydrate cached worker profile when its userId matches the active token's userId
+          // so stale cross-account workerIds never subscribe on WebSocket.
+          if (
+            authSession.workerProfile &&
+            (!authSession.workerProfile.userId || authSession.workerProfile.userId === authSession.userId)
+          ) {
+            setWorker({ ...INITIAL_WORKER_PROFILE, ...authSession.workerProfile, userId: authSession.userId });
+          } else {
+            setWorker({ ...INITIAL_WORKER_PROFILE, userId: authSession.userId });
           }
           // Fetch live worker profile from backend GET /workers/profile (authoritative duty status)
-          const liveProfile = await fetchWorkerProfile().catch(() => null);
-          if (liveProfile && typeof liveProfile.isOnline === 'boolean') {
-            backendDutyResolved = true;
+          let liveProfile: any = null;
+          let authRejected = false;
+          try {
+            liveProfile = await fetchWorkerProfile();
+          } catch (profileErr: any) {
+            const status = profileErr?.status ?? profileErr?.response?.status;
+            if (status === 401 || status === 403) {
+              authRejected = true;
+            }
           }
-          hasWorkerRecord = Boolean(
-            liveProfile?.workerId ||
-              (authSession.workerProfile?.id && authSession.workerProfile.id !== authSession.userId)
-          );
+          if (authRejected) {
+            await storageService.clearAuthSession();
+            apiClient.clearSession();
+            setWorker(INITIAL_WORKER_PROFILE);
+            setIsAuthenticated(false);
+          } else {
+            setIsAuthenticated(true);
+            if (liveProfile && typeof liveProfile.isOnline === 'boolean') {
+              backendDutyResolved = true;
+            }
+            hasWorkerRecord = Boolean(
+              liveProfile?.workerId ||
+                (authSession.workerProfile?.id && authSession.workerProfile.id !== authSession.userId)
+            );
+          }
         } else {
           apiClient.setAuthToken(null);
           apiClient.setUserId(null);
@@ -819,15 +872,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Real-time WebSocket Order Subscription
   useEffect(() => {
-    const targetUserId = apiClient.getUserId() || worker.userId || worker.id;
-    if (isAuthenticated && targetUserId) {
-      webSocketService.connect(targetUserId, worker.id);
+    const targetUserId = apiClient.getUserId() || worker.userId;
+    const verifiedWorkerId =
+      worker.id && (!worker.userId || worker.userId === targetUserId) ? worker.id : undefined;
+
+    if (isAuthenticated && apiClient.hasSignedSession() && targetUserId) {
+      webSocketService.connect(targetUserId, verifiedWorkerId);
+    } else {
+      webSocketService.disconnect();
     }
 
+    const unsubReconnect = webSocketService.onReconnect(() => {
+      if (apiClient.hasSignedSession()) {
+        fetchJobRequests().catch(() => {});
+        fetchAllScheduleSlots().catch(() => {});
+      }
+    });
+
+    const unsubWsAuth = webSocketService.onAuthFailure((msg) => {
+      setJobRequestsError(
+        classifyBookingRequestError({
+          status: 401,
+          code: 'AUTH_REQUIRED',
+          message: msg || 'WebSocket authentication rejected.',
+        })
+      );
+    });
+
     const unsubWs = webSocketService.onNewJobRequest((payload) => {
-      console.log('[AppContext] Real-time job request received via WebSocket:', payload);
       const statusRaw = String(payload?.status || '').toUpperCase();
       const eventTypeRaw = String(payload?.type || '').toUpperCase();
+      console.log('[AppContext] Real-time booking event via WebSocket:', {
+        bookingId: payload?.bookingId ?? payload?.id ?? null,
+        type: eventTypeRaw || null,
+        status: statusRaw || null,
+      });
+      if (
+        statusRaw === 'CANCELLED' ||
+        eventTypeRaw === 'BOOKING_CANCELLED' ||
+        eventTypeRaw === 'BOOKING_REASSIGNED'
+      ) {
+        const targetId = resolveBookingUuid(payload?.bookingId, payload?.id);
+        if (targetId) {
+          claimedBookingIdsRef.current.delete(targetId);
+          setJobRequests((prev) =>
+            prev.filter((j) => resolveBookingUuid(j.bookingId, j.id) !== targetId)
+          );
+        }
+        fetchAllScheduleSlots().catch(() => {});
+        return;
+      }
       if (
         eventTypeRaw === 'EXTENSION_APPROVED' ||
         eventTypeRaw === 'EXTENSION_REJECTED' ||
@@ -883,20 +977,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const newJob = mapBackendBookingToJob(payload);
-      if (claimedBookingIdsRef.current.has(newJob.bookingId || newJob.id)) return;
-      alertFeedbackService.playJobAlertFeedback();
+      const jobKey = resolveBookingUuid(newJob.bookingId, newJob.id);
+      if (!jobKey || claimedBookingIdsRef.current.has(jobKey) || isJobOfferExpired(newJob)) return;
+      const alreadyAlerted = alertedDispatchIdsRef.current.has(jobKey);
+      alertedDispatchIdsRef.current.add(jobKey);
+      if (!alreadyAlerted) {
+        alertFeedbackService.playJobAlertFeedback();
+      }
+      setJobRequestsError(null);
       setJobRequests((prev) => {
-        const exists = prev.some((j) => (j.bookingId || j.id) === (newJob.bookingId || newJob.id));
+        const exists = prev.some((j) => resolveBookingUuid(j.bookingId, j.id) === jobKey);
         if (exists) return prev;
         return [newJob, ...prev];
       });
-      setActiveBannerAlert(`⚡ New job dispatch: ${newJob.serviceName} (${newJob.jobId})`);
-      addNotification({
-        title: '⚡ New Service Order Request!',
-        body: `${newJob.serviceName} nearby in ${newJob.location.address}. Tap to view and accept.`,
-        type: 'job',
-        jobId: newJob.bookingId,
-      });
+      if (!alreadyAlerted) {
+        setActiveBannerAlert(`⚡ New job dispatch: ${newJob.serviceName} (${newJob.jobId})`);
+        addNotification({
+          title: '⚡ New Service Order Request!',
+          body: `${newJob.serviceName} nearby in ${newJob.location.address}. Tap to view and accept.`,
+          type: 'job',
+          jobId: newJob.bookingId,
+        });
+      }
     });
 
     const unsubCatalog = webSocketService.onServiceCatalogUpdate(() => {
@@ -904,10 +1006,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     return () => {
+      unsubReconnect();
+      unsubWsAuth();
       unsubWs();
       unsubCatalog();
     };
   }, [isAuthenticated, worker.id, worker.userId]);
+
+  // Recover missed pending booking requests when returning to foreground
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && apiClient.hasSignedSession()) {
+        fetchJobRequests().catch(() => {});
+        refreshEligibility().catch(() => {});
+      }
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated]);
+
+  // Prune expired booking offers from local state so stale requests never linger
+  useEffect(() => {
+    if (jobRequests.length === 0) return;
+    const pruneTimer = setInterval(() => {
+      setJobRequests((prev) => {
+        const fresh = prev.filter((j) => !isJobOfferExpired(j));
+        return fresh.length === prev.length ? prev : fresh;
+      });
+    }, 10_000);
+    return () => clearInterval(pruneTimer);
+  }, [jobRequests.length]);
 
   // Low-Connectivity Caching: Persist active job whenever its state progresses or updates
   useEffect(() => {
@@ -915,15 +1044,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [activeJob]);
 
   // Background/Foreground GPS heartbeat stream (every 20s) & incoming dispatch polling (every 15s) while online
+  const isEffectivelyOnline = worker.availability.isOnline || eligibility?.readyForBookings === true;
   useEffect(() => {
     let heartbeatInterval: any;
     let requestsInterval: any;
     let immediateTimer: any;
 
-    if (worker.availability.isOnline) {
+    if (isEffectivelyOnline) {
       if (apiClient.hasSignedSession()) {
+        const currentZone = primaryZoneRef.current;
         if (hasRealGpsFixRef.current) {
-          workerApiService.sendLocationHeartbeat(workerLocation.lat, workerLocation.lng).catch(() => {});
+          workerApiService.sendLocationHeartbeat(workerLocation.lat, workerLocation.lng, currentZone).catch(() => {});
         } else {
           locationService
             .getCurrentLocation(true)
@@ -932,7 +1063,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               hasRealGpsFixRef.current = true;
               const next = { lat: loc.latitude, lng: loc.longitude };
               setWorkerLocation(next);
-              workerApiService.sendLocationHeartbeat(next.lat, next.lng).catch(() => {});
+              workerApiService.sendLocationHeartbeat(next.lat, next.lng, primaryZoneRef.current).catch(() => {});
             })
             .catch(() => {});
         }
@@ -952,7 +1083,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             hasRealGpsFixRef.current = true;
             const next = { lat: loc.latitude, lng: loc.longitude };
             setWorkerLocation(next);
-            workerApiService.sendLocationHeartbeat(next.lat, next.lng).catch(() => {});
+            workerApiService.sendLocationHeartbeat(next.lat, next.lng, primaryZoneRef.current).catch(() => {});
           })
           .catch(() => {});
       }, 20000);
@@ -970,7 +1101,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (heartbeatInterval) clearInterval(heartbeatInterval);
       if (requestsInterval) clearInterval(requestsInterval);
     };
-  }, [worker.availability.isOnline]);
+  }, [isEffectivelyOnline]);
 
   const updateWorkerProfile = (updates: Partial<WorkerProfile>) => {
     setWorker((prev) => {
@@ -1564,8 +1695,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // End-to-end Backend Job Reject (POST /workers/bookings/{bookingId}/reject)
     try {
       await workerApiService.rejectBooking(bId, job?.serviceId);
-    } catch (err) {
-      console.warn('[AppContext] rejectJob backend sync notice:', err);
+    } catch (err: any) {
+      const status = err?.status ?? err?.response?.status;
+      console.warn('[AppContext] rejectJob backend sync notice:', { status, message: err?.message });
+      if (status !== 404 && status !== 409) {
+        setActiveBannerAlert(`Could not sync decline with server: ${err?.response?.data?.message || err?.message || 'Please retry.'}`);
+        fetchJobRequests().catch(() => {});
+      }
     }
   };
 
@@ -1975,6 +2111,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         bankDetails,
         updateBankDetails,
         jobRequests,
+        jobRequestsLoading,
+        jobRequestsError,
         fetchJobRequests,
         activeJob,
         completedJobs,

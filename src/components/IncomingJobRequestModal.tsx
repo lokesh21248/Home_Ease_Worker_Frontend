@@ -14,6 +14,7 @@ import { Job } from '../types';
 import { PrimaryButton } from './PrimaryButton';
 import { SecondaryButton } from './SecondaryButton';
 import { alertFeedbackService } from '../services/alertFeedbackService';
+import { isJobOfferExpired } from '../utils/bookingMapper';
 
 interface IncomingJobRequestModalProps {
   visible: boolean;
@@ -37,7 +38,13 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
   // Reset countdown and trigger sound/vibration feedback whenever a new request opens
   useEffect(() => {
     if (visible && job) {
-      setTimeLeft(countdownSeconds);
+      if (isJobOfferExpired(job)) {
+        return;
+      }
+      const initialSeconds = job.expiresAt
+        ? Math.max(1, Math.min(countdownSeconds, Math.ceil((Date.parse(job.expiresAt) - Date.now()) / 1000)))
+        : countdownSeconds;
+      setTimeLeft(initialSeconds);
       alertFeedbackService.playJobAlertFeedback();
 
       // Pulsing alert animation
@@ -77,7 +84,7 @@ export const IncomingJobRequestModal: React.FC<IncomingJobRequestModalProps> = (
     };
   }, [visible, job]);
 
-  if (!visible || !job) {
+  if (!visible || !job || isJobOfferExpired(job)) {
     return null;
   }
 

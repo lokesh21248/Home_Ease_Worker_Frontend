@@ -23,10 +23,7 @@ const getCandidateWebSocketUrls = (): string[] => {
       candidates.push(standardEndpoint);
     }
   } catch {
-    const fallbackWs = 'wss://3-108-55-219.sslip.io/ws';
-    if (!candidates.includes(fallbackWs)) {
-      candidates.push(fallbackWs);
-    }
+    // Do not fall back to an unrelated hardcoded IP when BASE_API_URL is unparseable.
   }
 
   return candidates;
@@ -34,10 +31,14 @@ const getCandidateWebSocketUrls = (): string[] => {
 
 type JobRequestListener = (payload: any) => void;
 type CatalogUpdateListener = (payload: any) => void;
+type ReconnectListener = () => void;
+type AuthFailureListener = (message: string) => void;
 
 class WebSocketService {
   private socket: WebSocket | null = null;
   private isConnectedState: boolean = false;
+  private hasEstablishedSession: boolean = false;
+  private isExplicitDisconnect: boolean = false;
   private reconnectTimeout: any = null;
   private heartbeatInterval: any = null;
   private reconnectAttempts: number = 0;
@@ -45,6 +46,8 @@ class WebSocketService {
   private endpointIndex: number = 0;
   private listeners: Set<JobRequestListener> = new Set();
   private catalogListeners: Set<CatalogUpdateListener> = new Set();
+  private reconnectListeners: Set<ReconnectListener> = new Set();
+  private authFailureListeners: Set<AuthFailureListener> = new Set();
   private currentUserId: string | null = null;
   private currentWorkerId: string | null = null;
   private subscribedDestinations: Set<string> = new Set();
@@ -55,11 +58,22 @@ class WebSocketService {
    */
   connect(userId: string, workerId?: string): void {
     if (!userId) return;
+
+    const switchingUser = this.currentUserId !== null && this.currentUserId !== userId;
+    if (switchingUser) {
+      this.disconnect();
+    }
+
+    this.isExplicitDisconnect = false;
     this.currentUserId = userId;
-    if (workerId) this.currentWorkerId = workerId;
+    if (workerId) {
+      this.currentWorkerId = workerId;
+    } else if (switchingUser) {
+      this.currentWorkerId = null;
+    }
 
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
-      // If already connected, subscribe only to any new topics not yet subscribed
+      // If already connected for this user, subscribe only to any new topics not yet subscribed
       if (this.isConnectedState) {
         this.subscribeToChannels();
       }
@@ -67,6 +81,10 @@ class WebSocketService {
     }
 
     const candidates = getCandidateWebSocketUrls();
+    if (candidates.length === 0) {
+      console.warn('[WebSocketService] No valid WebSocket URL configured; relying on REST polling.');
+      return;
+    }
     const wsUrl = candidates[this.endpointIndex % candidates.length];
     console.log(`[WebSocketService] Connecting to: ${wsUrl} (candidate ${(this.endpointIndex % candidates.length) + 1}/${candidates.length})`);
 
@@ -91,8 +109,8 @@ class WebSocketService {
         this.handleIncomingData(event.data);
       };
 
-      this.socket.onerror = (err) => {
-        console.warn('[WebSocketService] Socket error:', err);
+      this.socket.onerror = () => {
+        console.warn('[WebSocketService] Socket connection error.');
       };
 
       this.socket.onclose = (event) => {
@@ -100,6 +118,9 @@ class WebSocketService {
         this.isConnectedState = false;
         this.subscribedDestinations.clear();
         this.cleanupHeartbeat();
+        if (this.isExplicitDisconnect || !this.currentUserId) {
+          return;
+        }
         this.endpointIndex++;
         this.scheduleReconnect();
       };
@@ -114,7 +135,9 @@ class WebSocketService {
    * Disconnect and clear all active reconnect timers
    */
   disconnect(): void {
+    this.isExplicitDisconnect = true;
     this.isConnectedState = false;
+    this.hasEstablishedSession = false;
     this.currentUserId = null;
     this.currentWorkerId = null;
     this.subscribedDestinations.clear();
@@ -150,6 +173,26 @@ class WebSocketService {
     };
   }
 
+  /**
+   * Fires when a STOMP session is re-established after a disconnect so callers can recover missed events via REST.
+   */
+  onReconnect(listener: ReconnectListener): () => void {
+    this.reconnectListeners.add(listener);
+    return () => {
+      this.reconnectListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Fires when the broker rejects a CONNECT/SUBSCRIBE frame due to authentication or authorization errors.
+   */
+  onAuthFailure(listener: AuthFailureListener): () => void {
+    this.authFailureListeners.add(listener);
+    return () => {
+      this.authFailureListeners.delete(listener);
+    };
+  }
+
   isConnected(): boolean {
     return this.isConnectedState && this.socket?.readyState === WebSocket.OPEN;
   }
@@ -170,7 +213,7 @@ class WebSocketService {
     }
 
     const lastSeen = this.recentEventTimestamps.get(key);
-    if (lastSeen && now - lastSeen < 15_000) {
+    if (lastSeen !== undefined && now - lastSeen < 15_000) {
       return true;
     }
     this.recentEventTimestamps.set(key, now);
@@ -188,11 +231,26 @@ class WebSocketService {
     const frames = this.parseStompFrames(data);
     for (const frame of frames) {
       if (frame.command === 'CONNECTED') {
-        console.log('[WebSocketService] STOMP session established!');
+        const wasReconnect = this.hasEstablishedSession;
+        console.log(`[WebSocketService] STOMP session established${wasReconnect ? ' (reconnected)' : ''}!`);
         this.isConnectedState = true;
+        this.hasEstablishedSession = true;
         this.reconnectAttempts = 0;
         this.startHeartbeat();
         this.subscribeToChannels();
+        if (wasReconnect) {
+          this.reconnectListeners.forEach((cb) => {
+            try { cb(); } catch (err) { console.warn('[WebSocketService] Error executing reconnect listener:', err); }
+          });
+        }
+      } else if (frame.command === 'ERROR') {
+        const errMsg = String(frame.headers['message'] || frame.body || 'STOMP broker error').trim();
+        console.warn('[WebSocketService] STOMP ERROR frame:', errMsg.slice(0, 200));
+        if (/401|403|unauthoriz|verified sign-in|token|partner updates|forbidden/i.test(errMsg)) {
+          this.authFailureListeners.forEach((cb) => {
+            try { cb(errMsg); } catch {}
+          });
+        }
       } else if (frame.command === 'MESSAGE') {
         try {
           const bodyJson = JSON.parse(frame.body);
@@ -206,10 +264,15 @@ class WebSocketService {
           if (this.shouldSkipDuplicateMessage(bodyJson)) {
             continue;
           }
-          console.log('[WebSocketService] Incoming message on destination:', dest, bodyJson);
+          console.log('[WebSocketService] Incoming message:', {
+            destination: dest,
+            bookingId: bodyJson?.bookingId ?? bodyJson?.id ?? null,
+            type: bodyJson?.type ?? null,
+            status: bodyJson?.status ?? null,
+          });
           this.notifyListeners(bodyJson);
         } catch {
-          console.warn('[WebSocketService] Non-JSON message payload:', frame.body);
+          console.warn('[WebSocketService] Received non-JSON STOMP message frame.');
         }
       }
     }
