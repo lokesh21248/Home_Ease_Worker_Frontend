@@ -1,6 +1,6 @@
 import { isFreshDeviceFix, type PendingFix } from './trackingPolicy';
 
-export interface TripScope { bookingId: string; userId: string }
+export interface TripScope { bookingId: string; userId: string; assignmentVersion?: string }
 type SecureStorage = Pick<typeof import('expo-secure-store'), 'getItemAsync' | 'setItemAsync' | 'deleteItemAsync'>;
 type Entry = TripScope & { fix: PendingFix };
 const KEY = 'homeease.pendingTravelFix.v1';
@@ -8,13 +8,16 @@ const KEY = 'homeease.pendingTravelFix.v1';
 function isEntry(value: Entry | null): value is Entry {
   if (!value?.bookingId || !value.userId || !value.fix) return false;
   const f = value.fix;
-  return Number.isFinite(f.timestamp) && Number.isFinite(f.latitude) && Math.abs(f.latitude) <= 90 &&
+  const seqOk = f.clientSequence === undefined ||
+    (typeof f.clientSequence === 'number' && Number.isSafeInteger(f.clientSequence) && f.clientSequence > 0);
+  return seqOk && Number.isFinite(f.timestamp) && Number.isFinite(f.latitude) && Math.abs(f.latitude) <= 90 &&
     Number.isFinite(f.longitude) && Math.abs(f.longitude) <= 180 &&
     [f.heading, f.speed, f.accuracy].every((v) => v === null || (Number.isFinite(v) && v >= 0));
 }
 
 function sameTrip(entry: Entry, scope: TripScope): boolean {
-  return entry.bookingId === scope.bookingId && entry.userId === scope.userId;
+  if (entry.bookingId !== scope.bookingId || entry.userId !== scope.userId) return false;
+  return entry.assignmentVersion === scope.assignmentVersion;
 }
 
 /** One encrypted pending point. Serialize acknowledgements, offers and logout in this JS runtime. */

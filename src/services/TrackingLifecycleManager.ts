@@ -18,6 +18,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { AppState, type NativeEventSubscription } from 'react-native';
 import workerApiService from '../api/workerApiService';
 import { apiClient, isJwtToken } from '../api/client';
 import { pendingTravelFix, type TripScope } from './trackingOffline';
@@ -26,13 +27,17 @@ import {
   LatestFixBuffer,
   isFreshDeviceFix,
   missingDeviceFix,
-  classifyUploadResponse,
+  MISSING_FIX_RECOVERY_MS,
+  classifyGpsReceipt,
+  clampRecommendedUploadInterval,
   describeUpload,
   distanceMeters,
   headingDelta,
   nextBackoffMs,
+  parseRetryAfterMs,
   shouldUpload,
   uploadIntervalMs,
+  validateDeviceGpsFix,
   TRAVEL_UPLOAD_INTERVAL_MS,
   type PendingFix,
   type UploadOutcome,
@@ -81,6 +86,21 @@ type Destination = { lat?: number; lng?: number; latitude?: number; longitude?: 
 const REJECTED_FIXES_BEFORE_WARNING = 3;
 /** Same live window as the server. */
 const STALE_FIX_MS = 30_000;
+const MAX_WATCHER_RESTARTS_PER_OUTAGE = 5;
+
+/** Safe, non-PII counters for tracking reliability diagnostics (no tokens, PINs, or coordinates). */
+export interface WorkerTrackingDiagnostics {
+  uploadsAccepted: number;
+  uploadRetries: number;
+  rateLimitedCount: number;
+  rejectedClientFixes: number;
+  rejectedServerFixes: number;
+  watcherRestarts: number;
+  offlineRestores: number;
+  lastUploadAckLatencyMs: number | null;
+  lastClientSequence: number;
+  serverUploadIntervalHintMs: number | null;
+}
 
 class WorkerTrackingLifecycleManager {
   private static instance: WorkerTrackingLifecycleManager;
@@ -97,13 +117,30 @@ class WorkerTrackingLifecycleManager {
   private readonly buffer = new LatestFixBuffer();
   private lastSent: PendingFix | null = null;
   private lastSentAt: number | null = null;
+  private lastAcceptedFix: PendingFix | null = null;
   private lastAcceptedFixAt: number | null = null;
+  private clientSequence = 0;
+  private serverUploadIntervalHintMs: number | null = null;
   private generation = 0;
   private startedAt: number | null = null;
   private lastWatchRestart: number | null = null;
+  private watchRestartCount = 0;
   private recoveringWatch = false;
+  private appStateSub: NativeEventSubscription | null = null;
   private trip: TripScope | null = null;
   private stopped = false;
+  private diagnostics: WorkerTrackingDiagnostics = {
+    uploadsAccepted: 0,
+    uploadRetries: 0,
+    rateLimitedCount: 0,
+    rejectedClientFixes: 0,
+    rejectedServerFixes: 0,
+    watcherRestarts: 0,
+    offlineRestores: 0,
+    lastUploadAckLatencyMs: null,
+    lastClientSequence: 0,
+    serverUploadIntervalHintMs: null,
+  };
   private onLocationCallback: ((loc: WorkerLocationFrame) => void) | null = null;
   private readonly statusListeners = new Set<(s: TrackingStatus) => void>();
   private status: TrackingStatus = {
@@ -127,6 +164,15 @@ class WorkerTrackingLifecycleManager {
 
   public getStatus(): TrackingStatus {
     return this.status;
+  }
+
+  /** Safe non-PII tracking counters and latency telemetry for diagnostics. */
+  public getDiagnostics(): WorkerTrackingDiagnostics {
+    return {
+      ...this.diagnostics,
+      lastClientSequence: this.clientSequence,
+      serverUploadIntervalHintMs: this.serverUploadIntervalHintMs,
+    };
   }
 
   /** Subscribe to tracking status changes (LIVE / RETRYING / PERMISSION_DENIED / ...). Returns an unsubscribe fn. */
@@ -204,12 +250,29 @@ class WorkerTrackingLifecycleManager {
     this.destination = dest;
     this.onLocationCallback = onLocationUpdate || null;
     this.buffer.clear();
+    this.lastAcceptedFix = null;
     this.lastAcceptedFixAt = null;
+    this.clientSequence = 0;
+    this.serverUploadIntervalHintMs = null;
+    this.watchRestartCount = 0;
     this.lastSent = null;
     this.lastSentAt = null;
     this.retryAttempt = 0;
     this.rejectedInARow = 0;
     this.firstUploadLogged = false;
+    this.diagnostics = {
+      uploadsAccepted: 0,
+      uploadRetries: 0,
+      rateLimitedCount: 0,
+      rejectedClientFixes: 0,
+      rejectedServerFixes: 0,
+      watcherRestarts: 0,
+      offlineRestores: 0,
+      lastUploadAckLatencyMs: null,
+      lastClientSequence: 0,
+      serverUploadIntervalHintMs: null,
+    };
+    this.attachAppStateListener();
     this.setStatus({ state: 'STARTING', bookingId, lastFixAt: null, lastUploadAt: null, message: undefined });
     try {
       await AsyncStorage.setItem(ACTIVE_BOOKING_KEY, bookingId);
@@ -306,7 +369,12 @@ class WorkerTrackingLifecycleManager {
     this.destination = null;
     this.onLocationCallback = null;
     this.buffer.clear();
+    this.lastAcceptedFix = null;
     this.lastAcceptedFixAt = null;
+    this.clientSequence = 0;
+    this.serverUploadIntervalHintMs = null;
+    this.watchRestartCount = 0;
+    this.detachAppStateListener();
     this.clearRetryTimer();
     if (this.gpsWatchdog) clearInterval(this.gpsWatchdog);
     this.gpsWatchdog = null;
@@ -410,13 +478,39 @@ class WorkerTrackingLifecycleManager {
     return userId ? { bookingId, userId } : null;
   }
 
+  private attachAppStateListener(): void {
+    this.detachAppStateListener();
+    if (!RELIABILITY_ENABLED || typeof AppState?.addEventListener !== 'function') return;
+    this.appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active' || this.stopped || !this.activeBookingId) return;
+      void this.checkGpsServices();
+      if (this.buffer.peek() && !this.retryTimer) {
+        void this.flush();
+      }
+    });
+  }
+
+  private detachAppStateListener(): void {
+    try {
+      this.appStateSub?.remove();
+    } catch {
+      // ignore
+    }
+    this.appStateSub = null;
+  }
+
   private async restorePending(generation: number, incoming?: number): Promise<void> {
     const trip = this.trip;
     if (!trip) return;
     const fix = await pendingTravelFix.restore(trip);
     if (generation !== this.generation || !fix || this.trip !== trip) return;
     if (incoming !== undefined && isFreshDeviceFix(incoming, fix.timestamp, Date.now())) return;
+    this.lastAcceptedFix = fix;
     this.lastAcceptedFixAt = fix.timestamp;
+    if (typeof fix.clientSequence === 'number' && fix.clientSequence > this.clientSequence) {
+      this.clientSequence = fix.clientSequence;
+    }
+    this.diagnostics.offlineRestores += 1;
     this.buffer.offer(fix);
     await this.flush();
   }
@@ -450,19 +544,38 @@ class WorkerTrackingLifecycleManager {
     const bookingId = this.activeBookingId;
     if (!bookingId || !coords || !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) return;
 
-    if (RELIABILITY_ENABLED) {
-      if (!isFreshDeviceFix(timestamp, this.lastAcceptedFixAt, Date.now()) ||
-          Math.abs(coords.latitude) > 90 || Math.abs(coords.longitude) > 180) return;
-      this.lastAcceptedFixAt = timestamp;
-    }
-
-    const fix: PendingFix = {
+    const normalizedFix: PendingFix = {
       latitude: coords.latitude,
       longitude: coords.longitude,
       heading: typeof coords.heading === 'number' && coords.heading >= 0 ? coords.heading : null,
       speed: typeof coords.speed === 'number' && coords.speed >= 0 ? coords.speed : null,
       accuracy: typeof coords.accuracy === 'number' && coords.accuracy >= 0 ? coords.accuracy : null,
-      timestamp: Number.isFinite(timestamp) ? timestamp : Date.now(),
+      timestamp: RELIABILITY_ENABLED ? Math.trunc(timestamp) : Number.isFinite(timestamp) ? timestamp : Date.now(),
+    };
+
+    if (RELIABILITY_ENABLED) {
+      const check = validateDeviceGpsFix(normalizedFix, this.lastAcceptedFix, Date.now());
+      if (!check.valid) {
+        this.diagnostics.rejectedClientFixes += 1;
+        if (check.reason === 'ACCURACY_TOO_LOW' && ++this.rejectedInARow >= REJECTED_FIXES_BEFORE_WARNING) {
+          this.setStatus({
+            state: 'WEAK_GPS',
+            message: 'Weak GPS signal: accuracy is worse than 50 m. Move to open sky.',
+          });
+        }
+        return;
+      }
+      // The server remembers the previous sequence even after a successful upload
+      // has cleared SecureStore. A strictly newer device fix must survive process restart.
+      this.clientSequence = Math.max(this.clientSequence + 1, normalizedFix.timestamp);
+      this.lastAcceptedFix = normalizedFix;
+      this.lastAcceptedFixAt = normalizedFix.timestamp;
+      this.watchRestartCount = 0;
+    }
+
+    const fix: PendingFix = {
+      ...normalizedFix,
+      ...(RELIABILITY_ENABLED ? { clientSequence: this.clientSequence } : {}),
     };
     this.setStatus({ lastFixAt: fix.timestamp });
 
@@ -484,13 +597,17 @@ class WorkerTrackingLifecycleManager {
     const toDest = this.destination
       ? distanceMeters(fix.latitude, fix.longitude, this.destination.lat, this.destination.lng)
       : null;
+    const baseInterval = uploadIntervalMs(toDest);
+    const effectiveInterval = RELIABILITY_ENABLED
+      ? clampRecommendedUploadInterval(this.serverUploadIntervalHintMs, baseInterval)
+      : baseInterval;
     const moved = this.lastSent
       ? distanceMeters(this.lastSent.latitude, this.lastSent.longitude, fix.latitude, fix.longitude)
       : Number.POSITIVE_INFINITY;
     const due = shouldUpload({
       nowMs: Date.now(),
       lastSentAtMs: this.lastSentAt,
-      intervalMs: uploadIntervalMs(toDest),
+      intervalMs: effectiveInterval,
       movedMeters: moved,
       // A standing phone's compass heading wanders; only a moving partner can be turning a corner.
       headingChangeDeg: (fix.speed ?? 0) >= 0.5 ? headingDelta(this.lastSent?.heading, fix.heading) : 0,
@@ -538,10 +655,13 @@ class WorkerTrackingLifecycleManager {
     }
     this.uploading = true;
     // Throttle from the moment of sending, so fixes arriving while this request is in flight do not queue a burst.
-    this.lastSentAt = Date.now();
+    const sentAt = Date.now();
+    this.lastSentAt = sentAt;
     let outcome: UploadOutcome = 'RETRY';
     let status: number | null = null;
     let serverError: string | undefined;
+    let retryAfterSeconds: number | undefined;
+    let responseData: any = null;
     try {
       const res = await workerApiService.publishLiveLocation(
         bookingId,
@@ -550,11 +670,14 @@ class WorkerTrackingLifecycleManager {
         fix.heading,
         fix.speed,
         fix.accuracy,
-        fix.timestamp
+        fix.timestamp,
+        RELIABILITY_ENABLED ? fix.clientSequence : undefined
       );
       status = res.status;
+      responseData = res.data;
+      retryAfterSeconds = res.retryAfterSeconds;
       serverError = res.data?.message || res.data?.error;
-      outcome = classifyUploadResponse(res.status);
+      outcome = classifyGpsReceipt(res.status, res.data, bookingId, fix, RELIABILITY_ENABLED);
       if (generation === this.generation && trip && (outcome === 'OK' || outcome === 'DROP_FRAME')) {
         await pendingTravelFix.acknowledge(trip, fix.timestamp);
       }
@@ -570,7 +693,10 @@ class WorkerTrackingLifecycleManager {
       return;
     }
     // Log the first result of a trip and every failure: status and cause only, never the token or coordinates.
-    const result = describeUpload(status, serverError);
+    const result = describeUpload(
+      outcome === 'DROP_FRAME' ? 422 : outcome === 'RETRY' && status && status < 300 ? 503 : status,
+      serverError,
+    );
     if (!this.firstUploadLogged) {
       this.firstUploadLogged = true;
       console.log(`[TrackingLifecycle] first GPS upload: HTTP ${status ?? 'none'} (${result.cause})`);
@@ -584,19 +710,27 @@ class WorkerTrackingLifecycleManager {
     }
 
     switch (outcome) {
-      case 'OK':
+      case 'OK': {
         this.clearRetryTimer();
         this.retryAttempt = 0;
         this.rejectedInARow = 0;
         this.lastSent = fix;
+        this.diagnostics.uploadsAccepted += 1;
+        this.diagnostics.lastUploadAckLatencyMs = Math.max(0, Date.now() - sentAt);
+        const hint = responseData?.data?.recommendedUploadIntervalMs ?? responseData?.recommendedUploadIntervalMs;
+        if (typeof hint === 'number' && Number.isFinite(hint)) {
+          this.serverUploadIntervalHintMs = clampRecommendedUploadInterval(hint, TRAVEL_UPLOAD_INTERVAL_MS);
+        }
         this.setStatus({ state: 'LIVE', lastUploadAt: Date.now(), message: undefined });
         if (this.buffer.peek()) {
           void this.flush();
         }
         return;
+      }
       case 'DROP_FRAME':
         this.clearRetryTimer();
         this.retryAttempt = 0;
+        this.diagnostics.rejectedServerFixes += 1;
         // One bad fix is normal; a run of them means the customer is seeing nothing, so say so.
         if (++this.rejectedInARow >= REJECTED_FIXES_BEFORE_WARNING) {
           this.setStatus({ state: 'WEAK_GPS', message: result.message });
@@ -624,8 +758,18 @@ class WorkerTrackingLifecycleManager {
         // RETRY: keep the newest fix (a newer one may replace it meanwhile) and back off
         this.buffer.offer(fix);
         this.clearRetryTimer();
-        const wait = nextBackoffMs(this.retryAttempt++);
-        this.setStatus({ state: 'RETRYING', message: 'GPS PAUSED - Retrying delivery...' });
+        this.diagnostics.uploadRetries += 1;
+        if (status === 429) this.diagnostics.rateLimitedCount += 1;
+        const attempt = this.retryAttempt++;
+        const wait = RELIABILITY_ENABLED
+          ? parseRetryAfterMs(retryAfterSeconds, attempt)
+          : nextBackoffMs(attempt);
+        this.setStatus({
+          state: 'RETRYING',
+          message: status === 429
+            ? 'Too many location requests. Retrying shortly...'
+            : 'GPS PAUSED - Retrying delivery...',
+        });
         this.retryTimer = setTimeout(() => {
           this.retryTimer = null;
           void this.flush();
@@ -655,9 +799,14 @@ class WorkerTrackingLifecycleManager {
       this.setStatus({ state: 'STARTING', message: undefined });
       void workerApiService.reportDeviceStatus(bookingId, 'OK');
     } else if (RELIABILITY_ENABLED && enabled &&
-        missingDeviceFix(Date.now(), this.startedAt, this.status.lastFixAt) &&
-        !this.recoveringWatch && (this.lastWatchRestart === null || Date.now() - this.lastWatchRestart >= STALE_FIX_MS)) {
+        missingDeviceFix(Date.now(), this.startedAt, this.status.lastFixAt, MISSING_FIX_RECOVERY_MS) &&
+        !this.recoveringWatch &&
+        this.watchRestartCount < MAX_WATCHER_RESTARTS_PER_OUTAGE &&
+        (this.lastWatchRestart === null ||
+          Date.now() - this.lastWatchRestart >= Math.min(30_000, MISSING_FIX_RECOVERY_MS * (this.watchRestartCount + 1)))) {
       this.lastWatchRestart = Date.now();
+      this.watchRestartCount += 1;
+      this.diagnostics.watcherRestarts += 1;
       this.recoveringWatch = true;
       if (this.status.state !== 'RETRYING') {
         this.setStatus({ state: 'WEAK_GPS', message: 'No recent GPS position. Reconnecting to location services…' });

@@ -102,6 +102,8 @@ export interface EarningsOverviewResponse {
 export interface TrackingCallResult {
   status: number | null;
   data: any;
+  /** Parsed server Retry-After hint (seconds) on HTTP 429 / 503 responses. */
+  retryAfterSeconds?: number;
 }
 
 /**
@@ -872,7 +874,6 @@ class WorkerApiService {
    * header (which the server no longer trusts), swallowed every error, and on any failure posted the same fix a
    * second time to another endpoint. Now it returns the HTTP status so the upload loop can retry, stop or re-auth.
    */
-  private loggedFirstFixForBooking = new Set<string>();
 
   public async publishLiveLocation(
     bookingId: string,
@@ -881,7 +882,8 @@ class WorkerApiService {
     bearing: number | null = null,
     speed: number | null = null,
     accuracy: number | null = null,
-    timestamp: number = Date.now()
+    timestamp: number = Date.now(),
+    clientSequence?: number
   ): Promise<TrackingCallResult> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
     if (!resolvedBookingId) {
@@ -892,7 +894,7 @@ class WorkerApiService {
       console.warn(`[Tracking] GPS upload skipped for ${resolvedBookingId}: 401 (no signed JWT)`);
       return { status: 401, data: null };
     }
-    const payload = {
+    const payload: Record<string, unknown> = {
       bookingId: resolvedBookingId,
       lat,
       lng,
@@ -901,23 +903,26 @@ class WorkerApiService {
       accuracy: typeof accuracy === 'number' && accuracy >= 0 ? accuracy : null,
       timestamp,
     };
+    if (typeof clientSequence === 'number' && Number.isSafeInteger(clientSequence) && clientSequence > 0) {
+      payload.clientSequence = clientSequence;
+    }
     try {
       const response = await axios.post(`${BASE_TRACKING_URL}/tracking/${resolvedBookingId}/location`, payload, {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         timeout: 6000,
       });
-      if (!this.loggedFirstFixForBooking.has(resolvedBookingId)) {
-        this.loggedFirstFixForBooking.add(resolvedBookingId);
-        console.log(`[Tracking] First GPS fix accepted for ${resolvedBookingId} (HTTP ${response.status})`);
-      }
       return { status: response.status, data: response.data };
     } catch (error: any) {
       const httpStatus: number | null = error?.response?.status ?? null;
-      const errMsg = error?.response?.data?.message || error?.message || 'network_error';
-      console.warn(
-        `[Tracking] GPS upload failed for ${resolvedBookingId}: HTTP ${httpStatus ?? 'NETWORK'} (${errMsg})`
-      );
-      return { status: httpStatus, data: error?.response?.data ?? null };
+      const rawRetryAfter =
+        error?.response?.headers?.['retry-after'] ??
+        error?.response?.headers?.['Retry-After'] ??
+        error?.response?.data?.retryAfterSeconds;
+      const parsedRetryAfter = rawRetryAfter !== undefined ? Number(rawRetryAfter) : NaN;
+      const retryAfterSeconds = Number.isFinite(parsedRetryAfter) && parsedRetryAfter > 0
+        ? parsedRetryAfter
+        : undefined;
+      return { status: httpStatus, data: error?.response?.data ?? null, retryAfterSeconds };
     }
   }
 
@@ -926,7 +931,6 @@ class WorkerApiService {
    */
   public async stopTrackingSession(bookingId: string, reason: string = 'STOPPED'): Promise<TrackingCallResult> {
     const resolvedBookingId = resolveBookingUuid(bookingId);
-    this.loggedFirstFixForBooking.delete(resolvedBookingId);
     if (!resolvedBookingId) {
       return { status: 400, data: { error: 'bookingId is required for GPS upload' } };
     }

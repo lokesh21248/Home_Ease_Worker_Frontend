@@ -28,10 +28,84 @@ export function classifyUploadResponse(status: number | null | undefined): Uploa
   return 'DROP_FRAME';
 }
 
+/** Interpret both the core response and the GPS service's persisted snapshot.
+ * A duplicate is one rejected point. Other conflicts can terminate the assignment.
+ */
+export function classifyGpsReceipt(
+  http: number | null,
+  body: unknown,
+  bookingId: string,
+  fix: Pick<PendingFix, 'timestamp' | 'clientSequence'>,
+  strict: boolean,
+): UploadOutcome {
+  const response = body && typeof body === 'object' ? body as Record<string, unknown> : {};
+  const status = response.status;
+  if (http === 409 && (status === 'DUPLICATE_REJECTED' || response.code === 'DUPLICATE_REJECTED')) {
+    return 'DROP_FRAME';
+  }
+  const result = classifyUploadResponse(http);
+  if (result !== 'OK') return result;
+  if (status === 'DUPLICATE_REJECTED' || status === 'TELEPORT_REJECTED' || status === 'INVALID_ACCURACY') {
+    return 'DROP_FRAME';
+  }
+  if (status === 'ARRIVED' || status === 'CANCELLED' || status === 'STOPPED' || status === 'COMPLETED') {
+    return 'STOP_TRACKING';
+  }
+  if (response.success === false || response.trackingActive === false || status === 'ERROR') return 'RETRY';
+  if (!strict) return 'OK';
+  const validSequence = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0;
+  if (response.success === true && response.trackingActive === true && validSequence(response.sequenceNumber)) {
+    return 'OK';
+  }
+  if (status !== 'SUCCESS' || !response.data || typeof response.data !== 'object') return 'RETRY';
+  const saved = response.data as Record<string, unknown>;
+  if (saved.bookingId !== bookingId || saved.trackingActive === false || !validSequence(saved.sequenceNumber)) {
+    return 'RETRY';
+  }
+  if (saved.timestamp !== fix.timestamp ||
+      (saved.clientSequence != null && saved.clientSequence !== fix.clientSequence)) return 'DROP_FRAME';
+  return 'OK';
+}
+
 /** Exponential backoff: 2 s, 4 s, 8 s, 16 s, then 30 s ceiling. Deterministic (no jitter) for testability. */
 export function nextBackoffMs(attempt: number): number {
   const n = Math.max(0, Math.floor(attempt));
   return Math.min(30_000, 2_000 * 2 ** n);
+}
+
+/**
+ * Bounded jittered retry delay respecting server Retry-After (seconds) on HTTP 429/503 responses.
+ * Ceiling matches backend RetryBackoffPolicy (30 s). Never logs secrets or coordinates.
+ */
+export function parseRetryAfterMs(
+  retryAfterHeader?: string | number | null,
+  attempt: number = 0,
+  random: () => number = Math.random,
+): number {
+  const base = nextBackoffMs(attempt);
+  let serverHintMs = 0;
+  if (typeof retryAfterHeader === 'number' && Number.isFinite(retryAfterHeader) && retryAfterHeader > 0) {
+    serverHintMs = retryAfterHeader * 1_000;
+  } else if (typeof retryAfterHeader === 'string' && retryAfterHeader.trim()) {
+    const asSeconds = Number(retryAfterHeader.trim());
+    if (Number.isFinite(asSeconds) && asSeconds > 0) {
+      serverHintMs = asSeconds * 1_000;
+    } else {
+      const asDate = Date.parse(retryAfterHeader.trim());
+      if (Number.isFinite(asDate)) serverHintMs = Math.max(0, asDate - Date.now());
+    }
+  }
+  const target = Math.max(base, Math.min(30_000, serverHintMs));
+  const jitter = Math.round(target * 0.2 * (Math.max(0, Math.min(1, random())) * 2 - 1));
+  return Math.max(1_000, Math.min(30_000, target + jitter));
+}
+
+/** Clamp backend upload cadence hint to the documented 3 s - 5 s range. */
+export function clampRecommendedUploadInterval(hintMs: unknown, fallbackMs: number): number {
+  if (typeof hintMs === 'number' && Number.isFinite(hintMs) && hintMs >= 1_000) {
+    return Math.max(NEAR_DESTINATION_INTERVAL_MS, Math.min(TRAVEL_UPLOAD_INTERVAL_MS, Math.round(hintMs)));
+  }
+  return fallbackMs;
 }
 
 /**
@@ -128,6 +202,62 @@ export interface PendingFix {
   speed: number | null;
   accuracy: number | null;
   timestamp: number;
+  clientSequence?: number;
+}
+
+/** Validation thresholds matching backend GpsFixValidator. */
+export const MAX_ACCURACY_METERS = 50;
+export const MAX_SPEED_MPS = 70;
+export const TELEPORT_MIN_DISTANCE_M = 300;
+export const TELEPORT_SPEED_MPS = 55;
+/** Fast watchdog threshold for missing initial or stalled fixes (~8-10 s recovery target). */
+export const MISSING_FIX_RECOVERY_MS = 10_000;
+
+export type GpsValidationReason =
+  | 'INVALID_COORDINATES'
+  | 'ACCURACY_TOO_LOW'
+  | 'INVALID_SPEED'
+  | 'INVALID_TIMESTAMP'
+  | 'DUPLICATE_OR_OUT_OF_ORDER'
+  | 'IMPOSSIBLE_MOVEMENT';
+
+export function validateDeviceGpsFix(
+  fix: PendingFix,
+  previous: Pick<PendingFix, 'latitude' | 'longitude' | 'timestamp'> | null,
+  now: number,
+): { valid: true } | { valid: false; reason: GpsValidationReason } {
+  if (
+    !fix ||
+    !Number.isFinite(fix.latitude) ||
+    !Number.isFinite(fix.longitude) ||
+    Math.abs(fix.latitude) > 90 ||
+    Math.abs(fix.longitude) > 180 ||
+    (fix.latitude === 0 && fix.longitude === 0)
+  ) {
+    return { valid: false, reason: 'INVALID_COORDINATES' };
+  }
+  if (!isFreshDeviceFix(fix.timestamp, previous?.timestamp ?? null, now)) {
+    return {
+      valid: false,
+      reason: previous && Number.isFinite(fix.timestamp) && fix.timestamp <= previous.timestamp
+        ? 'DUPLICATE_OR_OUT_OF_ORDER'
+        : 'INVALID_TIMESTAMP',
+    };
+  }
+  if (fix.accuracy !== null && (!Number.isFinite(fix.accuracy) || fix.accuracy < 0 || fix.accuracy > MAX_ACCURACY_METERS)) {
+    return { valid: false, reason: 'ACCURACY_TOO_LOW' };
+  }
+  if (fix.speed !== null && (!Number.isFinite(fix.speed) || fix.speed < 0 || fix.speed > MAX_SPEED_MPS)) {
+    return { valid: false, reason: 'INVALID_SPEED' };
+  }
+  if (previous) {
+    const dtSec = (fix.timestamp - previous.timestamp) / 1_000;
+    const distM = distanceMeters(previous.latitude, previous.longitude, fix.latitude, fix.longitude);
+    if (dtSec > 0 && distM > TELEPORT_MIN_DISTANCE_M && distM / dtSec > TELEPORT_SPEED_MPS) {
+      return { valid: false, reason: 'IMPOSSIBLE_MOVEMENT' };
+    }
+  }
+  return { valid: true };
 }
 
 /** The server rejects fixes older than 120 s; anything older than this is never worth re-sending. */
@@ -267,7 +397,12 @@ export function isFreshDeviceFix(timestamp: number, lastAccepted: number | null,
 }
 
 /** Missing first fix and a stalled stream both need recovery. A network retry has its own status. */
-export function missingDeviceFix(now: number, startedAt: number | null, lastFix: number | null): boolean {
+export function missingDeviceFix(
+  now: number,
+  startedAt: number | null,
+  lastFix: number | null,
+  thresholdMs: number = 30_000,
+): boolean {
   const anchor = lastFix ?? startedAt;
-  return anchor !== null && now - anchor >= 30_000;
+  return anchor !== null && now - anchor >= thresholdMs;
 }
