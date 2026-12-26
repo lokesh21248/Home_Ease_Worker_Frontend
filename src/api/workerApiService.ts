@@ -747,7 +747,17 @@ class WorkerApiService {
         headers: { 'X-User-Id': activeUserId },
         params: { userId: activeUserId },
       }
-    ).catch(() => {});
+    )
+      .then((res) => {
+        const presence = res?.data?.presence;
+        if (presence === 'IGNORED') {
+          console.warn('[WorkerApi] /workers/stream/ping returned presence=IGNORED (worker offline, unverified, blocked, or invalid fix).');
+        }
+      })
+      .catch((err: any) => {
+        const status = err?.response?.status ?? err?.status ?? 'network';
+        console.warn(`[WorkerApi] /workers/stream/ping failed (status=${status}).`);
+      });
 
     // 2. Duty location write
     const response = await apiClient.post(

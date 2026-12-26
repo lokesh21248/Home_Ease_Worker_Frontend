@@ -1045,27 +1045,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Background/Foreground GPS heartbeat stream (every 20s) & incoming dispatch polling (every 15s) while online
   const isEffectivelyOnline = worker.availability.isOnline || eligibility?.readyForBookings === true;
+  const heartbeatFailuresRef = React.useRef(0);
   useEffect(() => {
     let heartbeatInterval: any;
     let requestsInterval: any;
     let immediateTimer: any;
 
+    const handleHeartbeatSuccess = () => {
+      heartbeatFailuresRef.current = 0;
+    };
+
+    const handleHeartbeatFailure = (err: any) => {
+      heartbeatFailuresRef.current += 1;
+      const status = err?.response?.status ?? err?.status ?? 'network';
+      console.warn(
+        `[AppContext] Location heartbeat failed (attempt ${heartbeatFailuresRef.current}, status=${status}); refreshing eligibility.`
+      );
+      void refreshEligibility();
+    };
+
+    const refreshLocationAndHeartbeat = () => {
+      locationService
+        .getCurrentLocation(true)
+        .then((loc) => {
+          if (!loc) {
+            heartbeatFailuresRef.current += 1;
+            console.warn(
+              `[AppContext] Location fix unavailable for heartbeat (attempt ${heartbeatFailuresRef.current}).`
+            );
+            if (heartbeatFailuresRef.current >= 2) {
+              void refreshEligibility();
+            }
+            return;
+          }
+          hasRealGpsFixRef.current = true;
+          const next = { lat: loc.latitude, lng: loc.longitude };
+          setWorkerLocation(next);
+          workerApiService
+            .sendLocationHeartbeat(next.lat, next.lng, primaryZoneRef.current)
+            .then(handleHeartbeatSuccess)
+            .catch(handleHeartbeatFailure);
+        })
+        .catch((err: any) => {
+          heartbeatFailuresRef.current += 1;
+          const code = err?.code ?? 'LOCATION_ERROR';
+          console.warn(
+            `[AppContext] Failed to read GPS for heartbeat (attempt ${heartbeatFailuresRef.current}, code=${code}); refreshing eligibility.`
+          );
+          void refreshEligibility();
+        });
+    };
+
     if (isEffectivelyOnline) {
       if (apiClient.hasSignedSession()) {
         const currentZone = primaryZoneRef.current;
         if (hasRealGpsFixRef.current) {
-          workerApiService.sendLocationHeartbeat(workerLocation.lat, workerLocation.lng, currentZone).catch(() => {});
+          workerApiService
+            .sendLocationHeartbeat(workerLocation.lat, workerLocation.lng, currentZone)
+            .then(handleHeartbeatSuccess)
+            .catch(handleHeartbeatFailure);
         } else {
-          locationService
-            .getCurrentLocation(true)
-            .then((loc) => {
-              if (!loc) return;
-              hasRealGpsFixRef.current = true;
-              const next = { lat: loc.latitude, lng: loc.longitude };
-              setWorkerLocation(next);
-              workerApiService.sendLocationHeartbeat(next.lat, next.lng, primaryZoneRef.current).catch(() => {});
-            })
-            .catch(() => {});
+          refreshLocationAndHeartbeat();
         }
         immediateTimer = setTimeout(() => {
           fetchJobRequests().catch(() => {});
@@ -1076,16 +1116,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Heartbeat every 20s (contract: 15-30s while online) using genuine device GPS only (no random jitter)
       heartbeatInterval = setInterval(() => {
         if (!apiClient.hasSignedSession()) return;
-        locationService
-          .getCurrentLocation(true)
-          .then((loc) => {
-            if (!loc) return;
-            hasRealGpsFixRef.current = true;
-            const next = { lat: loc.latitude, lng: loc.longitude };
-            setWorkerLocation(next);
-            workerApiService.sendLocationHeartbeat(next.lat, next.lng, primaryZoneRef.current).catch(() => {});
-          })
-          .catch(() => {});
+        refreshLocationAndHeartbeat();
       }, 20000);
 
       // Poll incoming job dispatch requests & scheduled slots every 15s (WebSocket handles instant push)
@@ -1224,7 +1255,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setGpsStatus('online');
         const primaryZone = workingPincodes[0] || worker.workingPincodes?.[0];
         if (coords) {
-          workerApiService.sendLocationHeartbeat(coords.lat, coords.lng, primaryZone).catch(() => {});
+          workerApiService.sendLocationHeartbeat(coords.lat, coords.lng, primaryZone).catch((hbErr: any) => {
+            const status = hbErr?.response?.status ?? hbErr?.status ?? 'network';
+            console.warn(`[AppContext] Initial online heartbeat failed (status=${status}); refreshing eligibility.`);
+            void refreshEligibility();
+          });
         }
         const targetId = apiClient.getUserId() || worker.userId || worker.id;
         if (targetId) {
