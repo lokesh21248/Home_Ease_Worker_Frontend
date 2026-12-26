@@ -1175,7 +1175,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .updateWorkerServices(
           updated,
           allSelectedSubServiceIds.length ? allSelectedSubServiceIds : undefined,
-          worker.workingPincodes
+          worker.workingPincodes?.length ? worker.workingPincodes : undefined
         )
         .catch(() => {});
     }

@@ -97,7 +97,7 @@ export interface WorkerProfile {
   isVerified?: boolean; // alias for backend isVerified
   selectedServices: string[]; // service category IDs
   serviceEligibilityMap?: Record<string, 'PENDING' | 'APPROVED' | 'REJECTED'>;
-  workingPincodes?: string[]; // Preferred 6-digit service pincodes for dispatch matching
+  workingPincodes?: string[]; // Optional preferred 6-digit area codes (preserved for backend API compatibility)
   availability: WorkerAvailability;
 }
 

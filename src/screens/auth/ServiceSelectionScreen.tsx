@@ -133,7 +133,7 @@ export const ServiceSelectionScreen: React.FC<Props> = ({ navigation, route }) =
       const updatedProfile = await workerApiService.updateWorkerServices(
         validSelectedIds,
         undefined,
-        worker.workingPincodes
+        worker.workingPincodes?.length ? worker.workingPincodes : undefined
       );
 
       const savedServiceIds = Array.isArray(updatedProfile?.serviceIds)
