@@ -89,3 +89,18 @@ test('a 409 WORKER_NOT_ELIGIBLE refusal is parsed with its missing list; other e
   assert.equal(parseNotEligibleError(undefined), null);
   assert.equal(parseNotEligibleError('boom'), null);
 });
+
+test('ONLINE_READY is downgraded to ONLINE_NOT_READY when Redis presence is confirmed missing', () => {
+  const parsed = parseEligibility({
+    state: 'ONLINE_READY',
+    online: true,
+    eligible: true,
+    missingRequirements: [],
+    presence: { checked: true, alive: false },
+  });
+  assert.equal(parsed.state, 'ONLINE_NOT_READY');
+  assert.equal(parsed.readyForBookings, false);
+  const view = describeAvailability(parsed);
+  assert.equal(view.label, 'Online · Getting ready');
+  assert.equal(view.tone, 'warning');
+});

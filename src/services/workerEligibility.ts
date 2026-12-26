@@ -48,15 +48,20 @@ export function parseEligibility(raw: unknown): WorkerEligibility | null {
   if (typeof body.online !== 'boolean' || typeof body.eligible !== 'boolean') return null;
   const missing = parseMissing(body.missingRequirements);
   // A verdict that says "ready" while listing something missing is self-contradictory: do not trust it.
-  const ready = body.state === 'ONLINE_READY';
-  if (ready && (missing.length > 0 || !body.eligible || !body.online)) return null;
+  if (body.state === 'ONLINE_READY' && (missing.length > 0 || !body.eligible || !body.online)) return null;
+  const presence = body.presence && typeof body.presence === 'object' ? body.presence : undefined;
+  // Never show "Online · Ready for bookings" when the backend explicitly confirmed Redis presence is missing.
+  const presenceConfirmedDead = presence?.checked === true && presence?.alive === false;
+  const effectiveState: EligibilityState =
+    body.state === 'ONLINE_READY' && presenceConfirmedDead ? 'ONLINE_NOT_READY' : body.state;
+  const ready = effectiveState === 'ONLINE_READY';
   return {
-    state: body.state,
+    state: effectiveState,
     online: body.online,
     eligible: body.eligible,
     readyForBookings: ready,
     missingRequirements: missing,
-    presence: body.presence && typeof body.presence === 'object' ? body.presence : undefined,
+    presence,
   };
 }
 
