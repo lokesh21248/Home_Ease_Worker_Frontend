@@ -138,6 +138,7 @@ export const mapBackendBookingToJob = (item: any): Job => {
     scheduledAt: item.scheduledAt,
     scheduledEndAt: item.scheduledEndAt || expectedCompletionAt || undefined,
     expectedCompletionAt: expectedCompletionAt || undefined,
+    expiresAt: typeof item.expiresAt === 'string' && item.expiresAt.trim() ? item.expiresAt.trim() : undefined,
     bookingType,
     estimatedArrivalMinutes: item.estimatedArrivalMinutes,
     price: totalAmount,
@@ -170,3 +171,17 @@ export const mapBackendBookingToJob = (item: any): Job => {
     timeline: item.timeline || {},
   };
 };
+
+/**
+ * Returns true only when the booking offer carries a valid expiresAt timestamp that is at or before nowMs.
+ * Offers without an expiresAt timestamp are preserved so legacy payloads are never erroneously hidden.
+ */
+export function isJobOfferExpired(
+  job: Pick<Job, 'expiresAt'> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!job?.expiresAt || typeof job.expiresAt !== 'string') return false;
+  const parsed = Date.parse(job.expiresAt);
+  if (!Number.isFinite(parsed)) return false;
+  return parsed <= nowMs;
+}

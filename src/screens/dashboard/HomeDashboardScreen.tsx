@@ -49,6 +49,7 @@ export const HomeDashboardScreen: React.FC = () => {
     worker,
     toggleOnlineStatus,
     jobRequests,
+    jobRequestsError,
     activeJob,
     unreadNotificationsCount,
     acceptJob,
@@ -366,7 +367,27 @@ export const HomeDashboardScreen: React.FC = () => {
               onAccept={handleCardAccept}
               onReject={handleCardReject}
             />
-          )) : (
+          )) : jobRequestsError ? (
+            <View style={styles.simpleEmpty}>
+              <Ionicons name="alert-circle-outline" size={24} color={colors.danger} />
+              <View style={styles.emptyBody}>
+                <Text style={styles.emptyTitle}>Could not load booking requests</Text>
+                <Text style={styles.emptySubtext}>
+                  {jobRequestsError.status ? `HTTP ${jobRequestsError.status}: ` : ''}
+                  {jobRequestsError.message}
+                </Text>
+                <TouchableOpacity
+                  style={[styles.primaryAction, { marginTop: spacing.sm }]}
+                  onPress={() => { void fetchJobRequests(); }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading booking requests"
+                >
+                  <Text style={styles.primaryActionText}>Retry</Text>
+                  <Ionicons name="reload-outline" size={16} color={colors.textInverse} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
             <View style={styles.simpleEmpty}>
               <Ionicons name="mail-open-outline" size={24} color={colors.textSecondary} />
               <View style={styles.emptyBody}>

@@ -135,6 +135,7 @@ export interface Job {
   scheduledAt?: string;
   scheduledEndAt?: string;
   expectedCompletionAt?: string;
+  expiresAt?: string;
   bookingType?: 'INSTANT' | 'SCHEDULED';
   estimatedArrivalMinutes?: number;
   price: number;

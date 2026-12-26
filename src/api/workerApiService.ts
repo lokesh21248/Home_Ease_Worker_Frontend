@@ -116,6 +116,131 @@ function signedToken(): string | null {
   return typeof t === 'string' && isJwtToken(t) ? t.trim() : null;
 }
 
+/** Safe diagnostic category for GET /workers/bookings/requests failures. */
+export type BookingRequestErrorKind =
+  | 'AUTH_REQUIRED'
+  | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'SERVER_ERROR'
+  | 'HTTP_ERROR'
+  | 'TIMEOUT'
+  | 'NETWORK_ERROR'
+  | 'INVALID_RESPONSE';
+
+/** Typed error preserving HTTP status & safe diagnostic metadata without secrets or PII. */
+export class BookingRequestsApiError extends Error {
+  public readonly kind: BookingRequestErrorKind;
+  public readonly status: number | null;
+  public readonly code: string;
+  public readonly retryable: boolean;
+
+  constructor(
+    kind: BookingRequestErrorKind,
+    message: string,
+    status: number | null = null,
+    code: string = kind,
+    retryable: boolean = kind === 'SERVER_ERROR' || kind === 'TIMEOUT' || kind === 'NETWORK_ERROR'
+  ) {
+    super(message);
+    this.name = 'BookingRequestsApiError';
+    this.kind = kind;
+    this.status = status;
+    this.code = code;
+    this.retryable = retryable;
+  }
+}
+
+function sanitizeDiagnosticMessage(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  // Redact bearer tokens / JWT-like strings / long numeric codes if a proxy ever echoes them.
+  const redacted = trimmed
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[REDACTED_JWT]');
+  return redacted.length > 240 ? redacted.slice(0, 240) : redacted;
+}
+
+export function classifyBookingRequestError(error: any): BookingRequestsApiError {
+  if (error instanceof BookingRequestsApiError) {
+    return error;
+  }
+  const status: number | null =
+    typeof error?.response?.status === 'number'
+      ? error.response.status
+      : typeof error?.status === 'number'
+        ? error.status
+        : null;
+  const serverMsg = sanitizeDiagnosticMessage(
+    error?.response?.data?.message ?? error?.response?.data?.error,
+    ''
+  );
+  const rawCode = typeof error?.code === 'string' ? error.code : '';
+  const rawMsg = typeof error?.message === 'string' ? error.message : '';
+
+  if (rawCode === 'AUTH_REQUIRED' || status === 401) {
+    return new BookingRequestsApiError(
+      'AUTH_REQUIRED',
+      serverMsg || 'Your partner session expired or is missing. Sign in again to receive booking requests.',
+      401,
+      rawCode || 'AUTH_REQUIRED',
+      false
+    );
+  }
+  if (status === 403) {
+    return new BookingRequestsApiError(
+      'FORBIDDEN',
+      serverMsg || 'Your account is not authorized to view booking requests.',
+      403,
+      'FORBIDDEN',
+      false
+    );
+  }
+  if (status === 404) {
+    return new BookingRequestsApiError(
+      'NOT_FOUND',
+      serverMsg || 'Worker profile or booking requests endpoint was not found.',
+      404,
+      'NOT_FOUND',
+      false
+    );
+  }
+  if (status !== null && status >= 500) {
+    return new BookingRequestsApiError(
+      'SERVER_ERROR',
+      serverMsg || `HomeEase server error (HTTP ${status}) while loading booking requests. Please retry.`,
+      status,
+      `HTTP_${status}`,
+      true
+    );
+  }
+  if (status !== null && status >= 400) {
+    return new BookingRequestsApiError(
+      'HTTP_ERROR',
+      serverMsg || `Request rejected (HTTP ${status}) while loading booking requests.`,
+      status,
+      `HTTP_${status}`,
+      false
+    );
+  }
+  if (rawCode === 'ECONNABORTED' || rawCode === 'ETIMEDOUT' || /timeout|timed out/i.test(rawMsg)) {
+    return new BookingRequestsApiError(
+      'TIMEOUT',
+      'Request timed out while checking for new booking requests. Please retry.',
+      null,
+      rawCode || 'TIMEOUT',
+      true
+    );
+  }
+  return new BookingRequestsApiError(
+    'NETWORK_ERROR',
+    'Unable to reach HomeEase servers. Check your internet connection and retry.',
+    null,
+    rawCode || 'NETWORK_ERROR',
+    true
+  );
+}
+
 /** A refused or failed tracking / arrival call, carrying the server's stable code and user-safe message. */
 export class TrackingApiError extends Error {
   constructor(
@@ -647,22 +772,65 @@ class WorkerApiService {
 
   /**
    * 4.0 Get Live Job Dispatch Requests: GET /workers/bookings/requests
+   * Returns an empty list ONLY when the backend responds HTTP 200 with an empty array.
+   * Throws BookingRequestsApiError for missing auth, 401/403/404/5xx, timeout, network, or malformed responses.
    */
   public getJobRequests(): Promise<any[]> {
     if (!apiClient.hasSignedSession()) {
-      return Promise.resolve([]);
+      return Promise.reject(
+        new BookingRequestsApiError(
+          'AUTH_REQUIRED',
+          'Your partner session expired or is missing. Sign in again to receive booking requests.',
+          401,
+          'AUTH_REQUIRED',
+          false
+        )
+      );
     }
     return this.coalesceRequest('jobRequests', async () => {
-      const activeUserId = this.getRequiredUserId('load job requests');
+      let activeUserId: string;
+      try {
+        activeUserId = this.getRequiredUserId('load job requests');
+      } catch (idErr: any) {
+        throw classifyBookingRequestError({
+          code: 'AUTH_REQUIRED',
+          message: idErr?.message || 'Authenticated user identity is required.',
+        });
+      }
       try {
         const response = await apiClient.get<any[]>(API_ENDPOINTS.BOOKINGS.REQUESTS, {
           headers: { 'X-User-Id': activeUserId },
           params: { userId: activeUserId },
         });
-        const data = (response.data as any)?.data ?? response.data;
-        return Array.isArray(data) ? data : [];
+        if (typeof response?.status === 'number' && response.status !== 200) {
+          throw new BookingRequestsApiError(
+            response.status >= 500 ? 'SERVER_ERROR' : 'HTTP_ERROR',
+            `Unexpected HTTP ${response.status} while loading booking requests.`,
+            response.status,
+            `HTTP_${response.status}`,
+            response.status >= 500
+          );
+        }
+        const payload = (response?.data as any)?.data ?? response?.data;
+        if (!Array.isArray(payload)) {
+          throw new BookingRequestsApiError(
+            'INVALID_RESPONSE',
+            'Unexpected booking requests response format from server.',
+            typeof response?.status === 'number' ? response.status : 200,
+            'INVALID_RESPONSE',
+            true
+          );
+        }
+        return payload;
       } catch (error: any) {
-        return [];
+        const classified = classifyBookingRequestError(error);
+        console.warn('[WorkerApi] getJobRequests failed:', {
+          kind: classified.kind,
+          status: classified.status,
+          code: classified.code,
+          message: classified.message,
+        });
+        throw classified;
       }
     });
   }
