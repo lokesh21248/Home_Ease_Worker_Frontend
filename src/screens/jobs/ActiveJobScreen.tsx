@@ -389,7 +389,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
           <Text style={styles.stageTitle}>{NEXT_STEP[currentJob.status].title}</Text>
           <Text style={styles.stageDescription}>{NEXT_STEP[currentJob.status].description}</Text>
-          {currentJob.status === 'travelling' ? (
+          {currentJob.status === 'travelling' && currentJob.bookingType !== 'SCHEDULED' ? (
             <TouchableOpacity
               style={styles.mapLink}
               onPress={() => navigation.navigate('NavigationTracking', { job: currentJob })}
@@ -663,7 +663,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
       {['accepted', 'travelling', 'arrived', 'started'].includes(currentJob.status) ? (
         <View style={styles.focusFooter}>
           {currentJob.status === 'started' ? <Text style={styles.footerHint}>Submit required proof and payment details</Text> : null}
-          {currentJob.status === 'accepted' ? (
+          {currentJob.status === 'accepted' && currentJob.bookingType !== 'SCHEDULED' ? (
             <PrimaryButton
               title={isStartingTravel ? 'Starting travel...' : 'Start Travelling'}
               size="lg"

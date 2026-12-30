@@ -297,13 +297,15 @@ export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
               icon={<Ionicons name="navigate-circle-outline" size={18} color="#FFFFFF" />}
               style={{ flex: 1.2 }}
             />
-            <SecondaryButton
-              title="In-App View"
-              size="md"
-              onPress={() => navigation.navigate('NavigationTracking', { job })}
-              icon={<Ionicons name="map-outline" size={18} color={colors.primary} />}
-              style={{ flex: 1 }}
-            />
+            {job.bookingType !== 'SCHEDULED' ? (
+              <SecondaryButton
+                title="In-App View"
+                size="md"
+                onPress={() => navigation.navigate('NavigationTracking', { job })}
+                icon={<Ionicons name="map-outline" size={18} color={colors.primary} />}
+                style={{ flex: 1 }}
+              />
+            ) : null}
           </View>
         </PremiumCard>
 
@@ -351,7 +353,15 @@ export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
 
       {/* Action Footer */}
       <View style={styles.footer}>
-        {job.status === 'requested' ? (
+        {job.bookingType === 'SCHEDULED' ? (
+          <SecondaryButton
+            title="Back to Scheduled Bookings"
+            size="lg"
+            fullWidth
+            onPress={() => safeGoBack(navigation, 'MainTabs', { screen: 'JobsTab' })}
+            icon={<Ionicons name="calendar-outline" size={18} color={colors.primary} />}
+          />
+        ) : job.status === 'requested' ? (
           <View style={styles.btnRow}>
             <SecondaryButton
               title="Decline"

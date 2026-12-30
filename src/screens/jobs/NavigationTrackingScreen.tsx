@@ -94,6 +94,7 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
 
   const loadRoute = useCallback(
     async (reason: 'INITIAL' | 'PERIODIC' | 'OFF_ROUTE') => {
+      if (job.bookingType === 'SCHEDULED') return;
       if (routeInFlight.current) return;
       routeInFlight.current = true;
       lastRouteAttemptAt.current = Date.now();
@@ -135,6 +136,11 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
   // ───────────────────────── start trip + live GPS ─────────────────────────
 
   useEffect(() => {
+    // Strictly disable live GPS tracking, WS tracking, and route requests for SCHEDULED bookings.
+    if (job.bookingType === 'SCHEDULED') {
+      setRouteNotice('Live tracking is disabled for scheduled bookings.');
+      return;
+    }
     let mounted = true;
     let notStartedTimer: ReturnType<typeof setTimeout> | null = null;
     const unsubscribe = workerTrackingLifecycle.subscribeStatus((s) => {
@@ -273,6 +279,40 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
     .join('')
     .slice(0, 2)
     .toUpperCase();
+
+  if (job.bookingType === 'SCHEDULED') {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <CustomHeader
+          title="Scheduled Booking"
+          subtitle={`${job.customer.name} · ${job.serviceName}`}
+          showBack
+          onBack={() => safeGoBack(navigation, 'MainTabs', { screen: 'JobsTab' })}
+        />
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 12 }}>
+          <Ionicons name="calendar-outline" size={48} color={colors.primary} />
+          <Text style={{ fontSize: 18, fontWeight: '700', color: colors.textPrimary, textAlign: 'center' }}>
+            Live Tracking Disabled
+          </Text>
+          <Text style={{ fontSize: 14, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 }}>
+            Scheduled bookings do not use live GPS tracking or in-app route streaming. Use external maps if you need directions to the address.
+          </Text>
+          <PrimaryButton
+            title="Open Directions in Maps"
+            size="md"
+            onPress={() =>
+              openTurnByTurnNavigation({
+                latitude: job.location.latitude,
+                longitude: job.location.longitude,
+                label: `${job.customer.name} - ${job.serviceName}`,
+                address: job.location.address,
+              })
+            }
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>

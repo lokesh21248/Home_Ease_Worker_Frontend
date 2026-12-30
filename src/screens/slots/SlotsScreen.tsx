@@ -320,10 +320,13 @@ export const SlotsScreen: React.FC = () => {
                   bookingId={slot.bookingId || ''}
                   serviceName={slot.serviceName || 'Home Service'}
                   customerName={slot.customerName}
+                  customerPhone={slot.customerPhone}
                   scheduledTime={windowSummary}
                   scheduledDate={slot.scheduledAt?.split('T')[0]}
-                  locality={slot.address || 'Hyderabad'}
-                  status={slot.status || 'SCHEDULED'}
+                  durationMins={slotDur > 0 ? slotDur : undefined}
+                  locality={slot.address || 'Customer Location'}
+                  status={slot.status || 'CONFIRMED'}
+                  payoutAmount={slot.workerPayout != null ? Number(slot.workerPayout) : undefined}
                   onPress={() => {
                     if (slot.bookingId) {
                       navigation.navigate('JobDetails', { bookingId: slot.bookingId });
