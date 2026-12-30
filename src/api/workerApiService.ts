@@ -121,6 +121,7 @@ export type BookingRequestErrorKind =
   | 'AUTH_REQUIRED'
   | 'FORBIDDEN'
   | 'NOT_FOUND'
+  | 'RATE_LIMITED'
   | 'SERVER_ERROR'
   | 'HTTP_ERROR'
   | 'TIMEOUT'
@@ -139,7 +140,7 @@ export class BookingRequestsApiError extends Error {
     message: string,
     status: number | null = null,
     code: string = kind,
-    retryable: boolean = kind === 'SERVER_ERROR' || kind === 'TIMEOUT' || kind === 'NETWORK_ERROR'
+    retryable: boolean = kind === 'SERVER_ERROR' || kind === 'RATE_LIMITED' || kind === 'TIMEOUT' || kind === 'NETWORK_ERROR'
   ) {
     super(message);
     this.name = 'BookingRequestsApiError';
@@ -205,10 +206,10 @@ export function classifyBookingRequestError(error: any): BookingRequestsApiError
       false
     );
   }
-  if (status !== null && status >= 500) {
+  if (status === 429 || (status !== null && status >= 500)) {
     return new BookingRequestsApiError(
-      'SERVER_ERROR',
-      serverMsg || `HomeEase server error (HTTP ${status}) while loading booking requests. Please retry.`,
+      status === 429 ? 'RATE_LIMITED' : 'SERVER_ERROR',
+      serverMsg || `HomeEase server busy (HTTP ${status}) while loading booking requests. Retrying shortly.`,
       status,
       `HTTP_${status}`,
       true
@@ -862,7 +863,13 @@ class WorkerApiService {
    */
   public async getWorkerJobsStrict(): Promise<any[]> {
     if (!apiClient.hasSignedSession()) {
-      return [];
+      throw new BookingRequestsApiError(
+        'AUTH_REQUIRED',
+        'Signed session required to reconcile active jobs.',
+        401,
+        'AUTH_REQUIRED',
+        false
+      );
     }
     const activeUserId = this.getRequiredUserId('load assigned jobs');
     const response = await apiClient.get<any[]>(API_ENDPOINTS.BOOKINGS.JOBS, {
@@ -1096,10 +1103,21 @@ class WorkerApiService {
         error?.response?.headers?.['retry-after'] ??
         error?.response?.headers?.['Retry-After'] ??
         error?.response?.data?.retryAfterSeconds;
-      const parsedRetryAfter = rawRetryAfter !== undefined ? Number(rawRetryAfter) : NaN;
-      const retryAfterSeconds = Number.isFinite(parsedRetryAfter) && parsedRetryAfter > 0
-        ? parsedRetryAfter
-        : undefined;
+      let retryAfterSeconds: number | undefined;
+      if (typeof rawRetryAfter === 'number' && Number.isFinite(rawRetryAfter) && rawRetryAfter > 0) {
+        retryAfterSeconds = rawRetryAfter;
+      } else if (typeof rawRetryAfter === 'string' && rawRetryAfter.trim()) {
+        const numeric = Number(rawRetryAfter.trim());
+        if (Number.isFinite(numeric) && numeric > 0) {
+          retryAfterSeconds = numeric;
+        } else {
+          const parsedDate = Date.parse(rawRetryAfter);
+          if (Number.isFinite(parsedDate)) {
+            const deltaSec = Math.ceil((parsedDate - Date.now()) / 1000);
+            if (deltaSec > 0) retryAfterSeconds = deltaSec;
+          }
+        }
+      }
       return { status: httpStatus, data: error?.response?.data ?? null, retryAfterSeconds };
     }
   }

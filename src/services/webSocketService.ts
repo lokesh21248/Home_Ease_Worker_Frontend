@@ -51,6 +51,8 @@ class WebSocketService {
   private currentUserId: string | null = null;
   private currentWorkerId: string | null = null;
   private subscribedDestinations: Set<string> = new Set();
+  private lastIncomingAt: number = 0;
+  private isConnectingOrAuthBlocked: boolean = false;
   private recentEventTimestamps: Map<string, number> = new Map();
 
   /**
@@ -65,6 +67,7 @@ class WebSocketService {
     }
 
     this.isExplicitDisconnect = false;
+    this.isConnectingOrAuthBlocked = false;
     this.currentUserId = userId;
     if (workerId) {
       this.currentWorkerId = workerId;
@@ -80,6 +83,12 @@ class WebSocketService {
       return;
     }
 
+    const token = apiClient.getAuthToken();
+    if (!token || !isJwtToken(token)) {
+      console.warn('[WebSocketService] Missing or invalid JWT; skipping STOMP connect until re-authenticated.');
+      return;
+    }
+
     const candidates = getCandidateWebSocketUrls();
     if (candidates.length === 0) {
       console.warn('[WebSocketService] No valid WebSocket URL configured; relying on REST polling.');
@@ -90,35 +99,43 @@ class WebSocketService {
 
     try {
       this.subscribedDestinations.clear();
-      this.socket = new WebSocket(wsUrl);
+      const socket = new WebSocket(wsUrl);
+      this.socket = socket;
 
-      this.socket.onopen = () => {
+      socket.onopen = () => {
+        if (this.socket !== socket) return;
         console.log('[WebSocketService] Socket connection opened. Sending STOMP CONNECT frame.');
-        const token = apiClient.getAuthToken();
+        const freshToken = apiClient.getAuthToken();
         const connectHeaders: Record<string, string> = {
           'accept-version': '1.2,1.1,1.0',
           'heart-beat': '10000,10000',
         };
-        if (token && isJwtToken(token)) {
-          connectHeaders['Authorization'] = `Bearer ${token.trim()}`;
+        if (freshToken && isJwtToken(freshToken)) {
+          connectHeaders['Authorization'] = `Bearer ${freshToken.trim()}`;
         }
         this.sendFrame('CONNECT', connectHeaders);
       };
 
-      this.socket.onmessage = (event) => {
+      socket.onmessage = (event) => {
+        if (this.socket !== socket) return;
+        this.lastIncomingAt = Date.now();
         this.handleIncomingData(event.data);
       };
 
-      this.socket.onerror = () => {
+      socket.onerror = () => {
+        if (this.socket !== socket) return;
         console.warn('[WebSocketService] Socket connection error.');
       };
 
-      this.socket.onclose = (event) => {
+      socket.onclose = (event) => {
+        // Ignore late async close events from superseded sockets (e.g. account switch).
+        if (this.socket !== socket) return;
         console.log(`[WebSocketService] Socket closed. Code: ${event.code}, Reason: ${event.reason}`);
+        this.socket = null;
         this.isConnectedState = false;
         this.subscribedDestinations.clear();
         this.cleanupHeartbeat();
-        if (this.isExplicitDisconnect || !this.currentUserId) {
+        if (this.isExplicitDisconnect || !this.currentUserId || this.isConnectingOrAuthBlocked) {
           return;
         }
         this.endpointIndex++;
@@ -136,22 +153,28 @@ class WebSocketService {
    */
   disconnect(): void {
     this.isExplicitDisconnect = true;
+    this.isConnectingOrAuthBlocked = false;
     this.isConnectedState = false;
     this.hasEstablishedSession = false;
     this.currentUserId = null;
     this.currentWorkerId = null;
     this.subscribedDestinations.clear();
+    this.recentEventTimestamps.clear();
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
       this.reconnectTimeout = null;
     }
     this.cleanupHeartbeat();
-    if (this.socket) {
+    const activeSocket = this.socket;
+    this.socket = null;
+    if (activeSocket) {
       try {
-        this.sendFrame('DISCONNECT', {});
-        this.socket.close();
+        if (activeSocket.readyState === WebSocket.OPEN) {
+          let frame = 'DISCONNECT\n\n\0';
+          activeSocket.send(frame);
+        }
+        activeSocket.close();
       } catch { }
-      this.socket = null;
     }
     this.reconnectAttempts = 0;
   }
@@ -247,6 +270,10 @@ class WebSocketService {
         const errMsg = String(frame.headers['message'] || frame.body || 'STOMP broker error').trim();
         console.warn('[WebSocketService] STOMP ERROR frame:', errMsg.slice(0, 200));
         if (/401|403|unauthoriz|verified sign-in|token|partner updates|forbidden/i.test(errMsg)) {
+          const currentToken = apiClient.getAuthToken();
+          if (!this.isConnectedState || !currentToken || !isJwtToken(currentToken)) {
+            this.isConnectingOrAuthBlocked = true;
+          }
           this.authFailureListeners.forEach((cb) => {
             try { cb(errMsg); } catch {}
           });
@@ -376,8 +403,16 @@ class WebSocketService {
 
   private startHeartbeat(): void {
     this.cleanupHeartbeat();
+    this.lastIncomingAt = Date.now();
     this.heartbeatInterval = setInterval(() => {
       if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+        if (this.lastIncomingAt > 0 && Date.now() - this.lastIncomingAt > 35_000) {
+          console.warn('[WebSocketService] Server heartbeat silence >35s; forcing socket reconnect.');
+          try {
+            this.socket.close();
+          } catch {}
+          return;
+        }
         try {
           this.socket.send('\n'); // Standard STOMP ping
         } catch { }
@@ -393,19 +428,18 @@ class WebSocketService {
   }
 
   private scheduleReconnect(): void {
-    if (this.reconnectTimeout) return;
-    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-      console.log('[WebSocketService] Max reconnect attempts reached. Resetting counter for next reconnect attempt.');
-      this.reconnectAttempts = 0;
+    if (this.reconnectTimeout || this.isConnectingOrAuthBlocked) return;
+    if (this.reconnectAttempts < this.maxReconnectAttempts) {
+      this.reconnectAttempts++;
     }
-
-    this.reconnectAttempts++;
-    const delay = Math.min(1500 * Math.pow(1.3, this.reconnectAttempts), 15000);
-    console.log(`[WebSocketService] Reconnecting in ${Math.round(delay)}ms (Attempt ${this.reconnectAttempts})`);
+    const baseDelay = Math.min(1500 * Math.pow(1.4, this.reconnectAttempts), 15000);
+    const jitter = baseDelay * (0.85 + Math.random() * 0.3);
+    const delay = Math.min(Math.round(jitter), 15000);
+    console.log(`[WebSocketService] Reconnecting in ${delay}ms (Attempt ${this.reconnectAttempts})`);
 
     this.reconnectTimeout = setTimeout(() => {
       this.reconnectTimeout = null;
-      if (this.currentUserId) {
+      if (this.currentUserId && !this.isConnectingOrAuthBlocked) {
         this.connect(this.currentUserId, this.currentWorkerId || undefined);
       }
     }, delay);
