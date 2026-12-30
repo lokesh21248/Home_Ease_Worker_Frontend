@@ -30,10 +30,12 @@ export const JobsTabScreen: React.FC = () => {
     jobRequests,
     activeJob,
     completedJobs,
+    allScheduleSlots,
     acceptJob,
     rejectJob,
     fetchJobRequests,
     fetchSchedules,
+    fetchAllScheduleSlots,
     weeklySchedule,
   } = useApp();
 
@@ -47,6 +49,7 @@ export const JobsTabScreen: React.FC = () => {
       await Promise.all([
         fetchJobRequests().catch(() => { }),
         fetchSchedules().catch(() => { }),
+        fetchAllScheduleSlots().catch(() => { }),
       ]);
     } finally {
       setIsRefreshing(false);
@@ -58,11 +61,78 @@ export const JobsTabScreen: React.FC = () => {
   const dateOptions = Array.from({ length: 5 }, (_, i) => addDaysToKey(today, i));
   const shift = summarizeWorkingHours(weeklySchedule);
 
+  const scheduleSlotToJob = (slot: any): Job => {
+    const rawStatus = String(slot.status || 'CONFIRMED').toUpperCase();
+    const mappedStatus: Job['status'] =
+      rawStatus === 'COMPLETED'
+        ? 'completed'
+        : rawStatus === 'CANCELLED'
+          ? 'cancelled'
+          : rawStatus === 'IN_PROGRESS'
+            ? 'started'
+            : rawStatus === 'ARRIVED'
+              ? 'arrived'
+              : 'accepted';
+    const d = slot.scheduledAt ? new Date(slot.scheduledAt) : null;
+    const dateLabel = d && !Number.isNaN(d.getTime())
+      ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+      : '';
+    const payout = Number(slot.workerPayout ?? slot.netPayout ?? 0);
+    return {
+      id: slot.bookingId,
+      bookingId: slot.bookingId,
+      jobId: `#HE-${String(slot.bookingId).slice(0, 4).toUpperCase()}`,
+      customer: {
+        id: slot.customerId || `cust-${String(slot.bookingId).slice(0, 8)}`,
+        name: slot.customerName || 'Customer',
+        phone: slot.customerPhone || '',
+        avatar: slot.customerAvatar || '',
+        rating: 5.0,
+        totalBookings: 1,
+      },
+      serviceId: slot.serviceId || '',
+      serviceName: slot.serviceName || 'Scheduled Service',
+      category: slot.serviceName || 'Scheduled Service',
+      location: {
+        address: slot.address || 'Customer Location',
+        landmark: '',
+        city: '',
+        pincode: '',
+        latitude: 0,
+        longitude: 0,
+        distanceKm: 0,
+      },
+      scheduledDate: dateLabel,
+      scheduledTime: slot.timeWindow || '',
+      scheduledAt: slot.scheduledAt,
+      scheduledEndAt: slot.scheduledEndAt,
+      bookingType: 'SCHEDULED',
+      price: payout,
+      totalAmount: payout,
+      commission: 0,
+      netPayout: payout,
+      status: mappedStatus,
+      instructions: slot.instructions || '',
+      paymentMode: 'Cash on Delivery',
+      paymentStatus: 'PENDING',
+      estimatedDuration: slot.durationMinutes ? `${slot.durationMinutes} min` : '60 min',
+      durationMinutes: slot.durationMinutes,
+      confirmedDurationMinutes: slot.confirmedDurationMinutes ?? slot.durationMinutes,
+      extendedDurationMinutes: slot.extendedDurationMinutes ?? 0,
+      workerBufferMinutes: slot.workerBufferMinutes,
+      timeline: {},
+    };
+  };
+
   const getDedupedAllJobs = (): Job[] => {
     const seen = new Set<string>();
     const deduped: Job[] = [];
+    const scheduledFromSlots = (Array.isArray(allScheduleSlots) ? allScheduleSlots : [])
+      .filter((s) => Boolean(s?.bookingId))
+      .map(scheduleSlotToJob);
     for (const job of [
       ...(activeJob ? [activeJob] : []),
+      ...scheduledFromSlots,
       ...jobRequests,
       ...completedJobs,
     ]) {
@@ -89,6 +159,11 @@ export const JobsTabScreen: React.FC = () => {
     : activeTab === 'Instant' ? instant : activeTab === 'Completed' ? completedJobs : allJobs;
 
   const handleJobPress = (item: Job) => {
+    // Confirmed scheduled bookings open JobDetails directly (no manual accept, no live tracking map).
+    if (item.bookingType === 'SCHEDULED' && (item.status === 'accepted' || item.status === 'requested')) {
+      navigation.navigate('JobDetails', { job: item });
+      return;
+    }
     const isOngoing =
       item.status === 'started' ||
       item.status === 'accepted' ||
@@ -227,9 +302,9 @@ export const JobsTabScreen: React.FC = () => {
           <BookingCard
             job={item}
             onPress={() => handleJobPress(item)}
-            onAccept={() => handleAccept(item)}
-            onReject={() => handleReject(item)}
-            onNavigate={() => handleNavigate(item)}
+            onAccept={item.bookingType === 'SCHEDULED' ? undefined : () => handleAccept(item)}
+            onReject={item.bookingType === 'SCHEDULED' ? undefined : () => handleReject(item)}
+            onNavigate={item.bookingType === 'SCHEDULED' ? undefined : () => handleNavigate(item)}
           />
         )}
         ListEmptyComponent={

@@ -16,6 +16,7 @@ interface ScheduledBookingCardProps {
   bookingId: string;
   serviceName: string;
   customerName?: string;
+  customerPhone?: string;
   scheduledTime: string;
   scheduledDate?: string;
   durationMins?: number;
@@ -29,10 +30,11 @@ interface ScheduledBookingCardProps {
 export const ScheduledBookingCard: React.FC<ScheduledBookingCardProps> = ({
   serviceName,
   customerName,
+  customerPhone,
   scheduledTime,
   scheduledDate,
   durationMins = 60,
-  locality = 'Hyderabad',
+  locality = 'Customer Location',
   status,
   payoutAmount,
   onPress,
@@ -61,7 +63,9 @@ export const ScheduledBookingCard: React.FC<ScheduledBookingCardProps> = ({
       <View style={styles.body}>
         <Text style={styles.serviceName}>{serviceName}</Text>
         {customerName && (
-          <Text style={styles.customerName}>Customer: {customerName}</Text>
+          <Text style={styles.customerName}>
+            Customer: {customerName}{customerPhone ? ` · ${customerPhone}` : ''}
+          </Text>
         )}
 
         <View style={styles.metaRow}>

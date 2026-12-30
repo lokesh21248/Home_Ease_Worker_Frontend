@@ -830,7 +830,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (restoredJob) {
           setActiveJob(restoredJob);
           await storageService.saveActiveJob(restoredJob);
-          if (restoredJob.status === 'travelling') {
+          if (restoredJob.status === 'travelling' && restoredJob.bookingType !== 'SCHEDULED') {
             const bId = resolveBookingUuid(restoredJob.bookingId, restoredJob.id);
             const custLat = (restoredJob as any)?.customerLat ?? restoredJob.location?.latitude;
             const custLng = (restoredJob as any)?.customerLng ?? restoredJob.location?.longitude;
@@ -855,7 +855,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         console.warn('[AppContext] Error restoring persisted state:', err);
       } finally {
         fetchServicesCatalog();
-        if (apiClient.hasSignedSession() && hasWorkerRecord) {
+        if (apiClient.hasSignedSession()) {
           fetchAvailabilityData();
           fetchAllScheduleSlots();
         }
@@ -1882,6 +1882,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Always confirm the backend transition FIRST. Previously the UI switched to
     // travelling while an unawaited API call could fail (401/403/409/500) silently.
     // A customer then remained on STANDBY while the worker believed travel had started.
+    // Scheduled bookings NEVER start live GPS tracking or ON_THE_WAY travel tracking sessions.
+    if (newStatus === 'travelling' && activeJob.bookingType === 'SCHEDULED') {
+      throw new Error('Live travel tracking is disabled for scheduled bookings.');
+    }
+
     if (newStatus === 'travelling' && activeJob.status !== 'travelling') {
       const assignedMatchesWorker =
         !activeJob.workerId ||
@@ -1909,7 +1914,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (newStatus === 'started') updatedTimeline.startedAt = nowTime;
     setActiveJob({ ...activeJob, status: newStatus, timeline: updatedTimeline });
 
-    if (newStatus === 'travelling') {
+    if (newStatus === 'travelling' && activeJob.bookingType !== 'SCHEDULED') {
       // Server has accepted ON_THE_WAY. GPS can still be refused by Android permissions;
       // keep the real booking status and expose the GPS problem instead of pretending LIVE.
       const custLat = (activeJob as any)?.customerLat ?? activeJob.location?.latitude;
