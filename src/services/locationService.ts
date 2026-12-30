@@ -12,6 +12,7 @@ export interface LocationData {
   heading?: number;
   speed?: number;
   accuracy?: number;
+  timestamp?: number;
 }
 
 export type GpsStatus = 'online' | 'offline' | 'unavailable';
@@ -113,13 +114,37 @@ class LocationService {
       ]).catch(() => null);
 
       if (!position) {
-        position = await Location.getLastKnownPositionAsync().catch(() => null);
+        // Only accept a recent OS-cached fix (<= 2 minutes, <= 250m accuracy) so hours-old coordinates
+        // from a different neighbourhood are never uploaded as the partner's live duty location.
+        position = await Location.getLastKnownPositionAsync({
+          maxAge: 120_000,
+          requiredAccuracy: 250,
+        }).catch(() => null);
       }
       if (!position) {
-        return this.lastLocation;
+        position = await Promise.race<Location.LocationObject | null>([
+          Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Low,
+          }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+        ]).catch(() => null);
+      }
+      if (!position) {
+        return this.getRecentLastLocation();
       }
 
       const { latitude, longitude, heading, speed, accuracy } = position.coords;
+      if (
+        typeof latitude !== 'number' ||
+        typeof longitude !== 'number' ||
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        Math.abs(latitude) > 90 ||
+        Math.abs(longitude) > 180 ||
+        (latitude === 0 && longitude === 0)
+      ) {
+        return this.getRecentLastLocation();
+      }
       let reverse = this.cachedGeocode;
 
       if (!skipGeocode || !reverse) {
@@ -136,13 +161,20 @@ class LocationService {
         heading: typeof heading === 'number' && !isNaN(heading) ? heading : 0,
         speed: typeof speed === 'number' && !isNaN(speed) ? Math.max(0, speed) : 0,
         accuracy: typeof accuracy === 'number' && !isNaN(accuracy) ? accuracy : 5.0,
+        timestamp: typeof position.timestamp === 'number' && position.timestamp > 0 ? position.timestamp : Date.now(),
       };
 
       this.lastLocation = locationData;
       return locationData;
     } catch {
-      return this.lastLocation;
+      return this.getRecentLastLocation();
     }
+  }
+
+  private getRecentLastLocation(maxAgeMs: number = 300_000): LocationData | null {
+    if (!this.lastLocation) return null;
+    const age = Date.now() - (this.lastLocation.timestamp ?? 0);
+    return age >= 0 && age <= maxAgeMs ? this.lastLocation : null;
   }
 
   /**
@@ -277,7 +309,7 @@ class LocationService {
   }
 
   getLastKnownLocation(): LocationData | null {
-    return this.lastLocation;
+    return this.getRecentLastLocation();
   }
 }
 

@@ -746,7 +746,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLocationData(loc);
         setWorkerLocation({ lat: loc.latitude, lng: loc.longitude });
         const primaryZone = workingPincodes[0] || worker.workingPincodes?.[0];
-        await workerApiService.updateLiveLocation(loc.latitude, loc.longitude, primaryZone);
+        await workerApiService.updateLiveLocation(loc.latitude, loc.longitude, primaryZone, loc.accuracy);
         alertFeedbackService.playTouchFeedback('light');
         setActiveBannerAlert(`📍 Location refreshed: ${loc.locality}, ${loc.city}`);
       }
@@ -1028,14 +1028,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (uid && !webSocketService.isConnected()) {
           webSocketService.connect(uid, wid);
         }
+        if (worker.availability.isOnline || eligibility?.online === true) {
+          locationService
+            .getCurrentLocation(true)
+            .then((loc) => {
+              if (!loc) return;
+              hasRealGpsFixRef.current = true;
+              setWorkerLocation({ lat: loc.latitude, lng: loc.longitude });
+              return workerApiService.sendLocationHeartbeat(
+                loc.latitude,
+                loc.longitude,
+                primaryZoneRef.current,
+                loc.accuracy
+              );
+            })
+            .then(() => refreshEligibility())
+            .catch(() => {
+              refreshEligibility().catch(() => {});
+            });
+        } else {
+          refreshEligibility().catch(() => {});
+        }
         fetchJobRequests().catch(() => {});
         fetchAllScheduleSlots().catch(() => {});
-        refreshEligibility().catch(() => {});
       }
     });
     return () => sub.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, worker.userId, worker.id]);
+  }, [isAuthenticated, worker.userId, worker.id, worker.availability.isOnline, eligibility?.online]);
 
   // Prune expired booking offers from local state so stale requests never linger
   useEffect(() => {
@@ -1054,8 +1074,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     storageService.saveActiveJob(activeJob);
   }, [activeJob]);
 
-  // Background/Foreground GPS heartbeat stream (every 20s) & incoming dispatch polling (every 15s) while online
-  const isEffectivelyOnline = worker.availability.isOnline || eligibility?.readyForBookings === true;
+  // Background/Foreground GPS heartbeat stream (every 20s) & incoming dispatch polling (every 15s) while online.
+  // Include eligibility?.online === true (ONLINE_NOT_READY) so a partner waiting on their first fresh GPS fix
+  // immediately starts the location heartbeat loop instead of deadlocking in ONLINE_NOT_READY.
+  const isEffectivelyOnline =
+    worker.availability.isOnline || eligibility?.online === true || eligibility?.readyForBookings === true;
+  const eligibilityStateRef = React.useRef(eligibility?.state);
+  useEffect(() => {
+    eligibilityStateRef.current = eligibility?.state;
+  }, [eligibility?.state]);
   const heartbeatFailuresRef = React.useRef(0);
   useEffect(() => {
     let heartbeatInterval: any;
@@ -1064,6 +1091,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleHeartbeatSuccess = () => {
       heartbeatFailuresRef.current = 0;
+      if (eligibilityStateRef.current === 'ONLINE_NOT_READY') {
+        void refreshEligibility();
+      }
     };
 
     const handleHeartbeatFailure = (err: any) => {

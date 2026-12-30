@@ -726,29 +726,62 @@ class WorkerApiService {
   /**
    * 3.2 GPS Location Heartbeat Ping: POST /workers/location & /workers/stream/ping
    */
-  public async sendLocationHeartbeat(lat: number, lng: number, zone?: string): Promise<string> {
+  public async sendLocationHeartbeat(
+    lat: number,
+    lng: number,
+    zone?: string,
+    accuracy?: number
+  ): Promise<string> {
     if (!apiClient.hasSignedSession()) {
       throw new TrackingApiError('AUTH_REQUIRED', 'Signed session required for location heartbeat.', 401);
     }
+    if (
+      typeof lat !== 'number' ||
+      typeof lng !== 'number' ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      Math.abs(lat) > 90 ||
+      Math.abs(lng) > 180 ||
+      (lat === 0 && lng === 0)
+    ) {
+      throw new TrackingApiError('INVALID_COORDINATES', 'Valid non-zero GPS coordinates are required.', 400);
+    }
     const activeUserId = this.getRequiredUserId('send location heartbeat');
     const cleanZone = typeof zone === 'string' && zone.trim() ? zone.trim() : undefined;
+    const boundedAccuracy =
+      typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy > 0
+        ? Math.min(accuracy, 100)
+        : undefined;
 
-    // 1. Stream telemetry ping to /workers/stream/ping (Redis GEO set & TTL heartbeat)
-    apiClient.post(
-      API_ENDPOINTS.WORKER.STREAM_PING,
-      {
-        workerId: activeUserId,
-        lat,
-        lng,
-        heading: 0,
-        speed: 0,
-        ...(cleanZone ? { zone: cleanZone } : {}),
-      },
+    // 1. Authoritative duty location write first: updates Postgres coordinates, registers Redis GEO presence,
+    // and seeds the fraud-velocity baseline so legitimate travel while offline is never rejected by stream ping.
+    const response = await apiClient.post(
+      API_ENDPOINTS.WORKER.LOCATION,
+      { lat, lng, userId: activeUserId },
       {
         headers: { 'X-User-Id': activeUserId },
         params: { userId: activeUserId },
       }
-    )
+    );
+
+    // 2. Stream telemetry ping to /workers/stream/ping (Redis GEO set & TTL heartbeat)
+    apiClient
+      .post(
+        API_ENDPOINTS.WORKER.STREAM_PING,
+        {
+          workerId: activeUserId,
+          lat,
+          lng,
+          heading: 0,
+          speed: 0,
+          ...(boundedAccuracy !== undefined ? { accuracy: boundedAccuracy } : {}),
+          ...(cleanZone ? { zone: cleanZone } : {}),
+        },
+        {
+          headers: { 'X-User-Id': activeUserId },
+          params: { userId: activeUserId },
+        }
+      )
       .then((res) => {
         const presence = res?.data?.presence;
         if (presence === 'IGNORED') {
@@ -760,21 +793,17 @@ class WorkerApiService {
         console.warn(`[WorkerApi] /workers/stream/ping failed (status=${status}).`);
       });
 
-    // 2. Duty location write
-    const response = await apiClient.post(
-      API_ENDPOINTS.WORKER.LOCATION,
-      { lat, lng, userId: activeUserId },
-      {
-        headers: { 'X-User-Id': activeUserId },
-        params: { userId: activeUserId },
-      }
-    );
     const data = (response.data as any)?.message || response.data;
     return typeof data === 'string' ? data : 'Worker live location updated successfully.';
   }
 
-  public async updateLiveLocation(lat: number, lng: number, zone?: string): Promise<string> {
-    return this.sendLocationHeartbeat(lat, lng, zone);
+  public async updateLiveLocation(
+    lat: number,
+    lng: number,
+    zone?: string,
+    accuracy?: number
+  ): Promise<string> {
+    return this.sendLocationHeartbeat(lat, lng, zone, accuracy);
   }
 
   // ==========================================
