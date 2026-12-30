@@ -427,6 +427,7 @@ class WorkerTrackingLifecycleManager {
         if (this.stopped || generation !== this.generation) return;
         if (!isJwtToken(session.token)) {
           this.setStatus({ state: 'AUTH_REQUIRED', message: 'Sign in again to resume location sharing.' });
+          void this.stopTracking(undefined, 'AUTH_REQUIRED', false);
           return;
         }
         apiClient.setAuthToken(session.token!.trim());

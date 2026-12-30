@@ -477,7 +477,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications((prev) => [newNotif, ...prev]);
   };
 
-  // Listen for FCM foreground pushes & trigger penetrating haptic alert
+  // Listen for FCM foreground pushes & trigger penetrating haptic alert + immediate request reconcile
   useEffect(() => {
     const unsubscribe = fcmService.onMessage((msg) => {
       if (msg.notification) {
@@ -489,6 +489,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           body: msg.notification.body,
           type: 'job',
         });
+      }
+      if (apiClient.hasSignedSession()) {
+        fetchJobRequests().catch(() => {});
+        fetchAllScheduleSlots().catch(() => {});
       }
     });
     return unsubscribe;
@@ -886,6 +890,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (apiClient.hasSignedSession()) {
         fetchJobRequests().catch(() => {});
         fetchAllScheduleSlots().catch(() => {});
+        refreshEligibility().catch(() => {});
       }
     });
 
@@ -1018,13 +1023,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isAuthenticated) return;
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active' && apiClient.hasSignedSession()) {
+        const uid = apiClient.getUserId() || worker.userId;
+        const wid = worker.id && (!worker.userId || worker.userId === uid) ? worker.id : undefined;
+        if (uid && !webSocketService.isConnected()) {
+          webSocketService.connect(uid, wid);
+        }
         fetchJobRequests().catch(() => {});
+        fetchAllScheduleSlots().catch(() => {});
         refreshEligibility().catch(() => {});
       }
     });
     return () => sub.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated]);
+  }, [isAuthenticated, worker.userId, worker.id]);
 
   // Prune expired booking offers from local state so stale requests never linger
   useEffect(() => {
@@ -2079,10 +2090,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = () => {
+    webSocketService.disconnect();
+    workerTrackingLifecycle.stopAll();
     storageService.clearAuthSession();
     storageService.clearActiveJob();
+    storageService.saveDutyStatus(false);
     apiClient.clearSession();
     claimedBookingIdsRef.current.clear();
+    setEligibility(null);
+    setWorker(INITIAL_WORKER_PROFILE);
+    setActiveJob(null);
+    setJobRequests([]);
     setIsAuthenticated(false);
   };
 
