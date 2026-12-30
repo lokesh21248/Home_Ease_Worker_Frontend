@@ -112,6 +112,7 @@ export const JobsTabScreen: React.FC = () => {
       commission: 0,
       netPayout: payout,
       status: mappedStatus,
+      instructions: slot.instructions || '',
       paymentMode: 'Cash on Delivery',
       paymentStatus: 'PENDING',
       estimatedDuration: slot.durationMinutes ? `${slot.durationMinutes} min` : '60 min',
