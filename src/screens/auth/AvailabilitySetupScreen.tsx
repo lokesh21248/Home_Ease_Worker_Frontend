@@ -23,6 +23,7 @@ import { SecondaryButton } from '../../components/SecondaryButton';
 import { useApp } from '../../state/AppContext';
 import { DaySchedule } from '../../types';
 import { apiClient } from '../../api/client';
+import { workerApiService } from '../../api/workerApiService';
 import { isAuthRequiredError, promptOtpLogin, requireOtpSessionOrRedirect, safeGoBack } from '../../utils/navigationHelper';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'AvailabilitySetup'>;
