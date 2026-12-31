@@ -612,9 +612,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const fullName = profile.fullName || profile.user?.fullName || worker.name;
         const phone = profile.phoneNumber || profile.user?.phoneNumber || worker.phone;
         const email = profile.user?.email || worker.email;
-        const parsedPincodes = profile.workingPincodes
-          ? (profile.workingPincodes as string).split(',').map((s: string) => s.trim()).filter(Boolean)
-          : undefined;
+        const rawPincodes = profile.workingPincodes;
+        const hasPincodesField = rawPincodes !== undefined;
+        const parsedPincodes: string[] | undefined = !hasPincodesField
+          ? undefined
+          : Array.isArray(rawPincodes)
+            ? rawPincodes.map((s: any) => String(s || '').trim()).filter((s: string) => /^\d{6}$/.test(s))
+            : typeof rawPincodes === 'string'
+              ? rawPincodes.split(/[,;|\s\[\]"']+/).map((s: string) => s.trim()).filter((s: string) => /^\d{6}$/.test(s))
+              : [];
         const parsedServiceIds = Array.isArray(profile.serviceIds)
           ? profile.serviceIds
           : Array.isArray(profile.services)
@@ -651,7 +657,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           workingPincodes: parsedPincodes ?? prev.workingPincodes,
         }));
 
-        if (parsedPincodes && parsedPincodes.length > 0) {
+        if (parsedPincodes !== undefined) {
           setWorkingPincodes(parsedPincodes);
         }
 
@@ -661,15 +667,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         const currentToken = apiClient.getAuthToken();
         if (currentToken && userId) {
-          storageService.saveAuthSession(currentToken, userId, {
-            ...worker,
-            id: workerId || worker.id,
-            userId,
-            name: fullName,
-            phone,
-            email,
-            isVerified: profile.isVerified ?? worker.isVerified,
-            workingPincodes: parsedPincodes ?? worker.workingPincodes,
+          setWorker((latest) => {
+            storageService.saveAuthSession(currentToken, userId, {
+              ...latest,
+              id: workerId || latest.id,
+              userId,
+              name: fullName,
+              phone,
+              email,
+              isVerified: profile.isVerified ?? latest.isVerified,
+              workingPincodes: parsedPincodes ?? latest.workingPincodes,
+            });
+            return latest;
           });
         }
 
@@ -1198,24 +1207,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateWorkingPincodes = async (pincodes: string[]): Promise<boolean> => {
     try {
-      const cleaned = pincodes
-        .map((p) => p.trim())
-        .filter((p) => /^\d{6}$/.test(p));
-      if (apiClient.hasSignedSession()) {
-        await workerApiService.updateWorkerServices(
-          worker.selectedServices,
-          worker.subServiceIds?.length ? worker.subServiceIds : undefined,
-          cleaned
-        );
+      const cleaned: string[] = [];
+      const seen = new Set<string>();
+      for (const raw of pincodes) {
+        const pin = String(raw || '').trim();
+        if (!pin) continue;
+        if (!/^\d{6}$/.test(pin)) {
+          throw new Error(`Invalid PIN code "${pin}". Must be exactly 6 digits.`);
+        }
+        if (seen.has(pin)) {
+          throw new Error(`Duplicate PIN code "${pin}" is not allowed.`);
+        }
+        seen.add(pin);
+        cleaned.push(pin);
       }
+      if (!apiClient.hasSignedSession()) {
+        Alert.alert('Sign In Required', 'Please sign in with OTP to save your working PIN codes.');
+        return false;
+      }
+      await workerApiService.updateWorkerServices(
+        worker.selectedServices?.length ? worker.selectedServices : undefined,
+        worker.subServiceIds?.length ? worker.subServiceIds : undefined,
+        cleaned
+      );
       setWorkingPincodes(cleaned);
-      setWorker((prev) => ({
-        ...prev,
-        workingPincodes: cleaned,
-      }));
+      setWorker((prev) => {
+        const next = { ...prev, workingPincodes: cleaned };
+        const tok = apiClient.getAuthToken();
+        const uid = apiClient.getUserId();
+        if (tok && uid) {
+          storageService.saveAuthSession(tok, uid, next);
+        }
+        return next;
+      });
+      void refreshEligibility();
       return true;
     } catch (err: any) {
-      console.warn('[AppContext] updateWorkingPincodes failed:', err?.message);
+      const serverMsg =
+        err?.response?.data?.message || err?.message || 'Unable to update your working PIN codes on the server.';
+      console.warn('[AppContext] updateWorkingPincodes failed:', serverMsg);
+      Alert.alert('Working PIN Codes Not Saved', serverMsg);
       return false;
     }
   };
@@ -2103,6 +2134,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     apiClient.clearSession();
     claimedBookingIdsRef.current.clear();
     setEligibility(null);
+    setWorkingPincodes([]);
     setWorker(INITIAL_WORKER_PROFILE);
     setActiveJob(null);
     setJobRequests([]);

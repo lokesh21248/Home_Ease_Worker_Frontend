@@ -80,7 +80,7 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
   const [hasBreak, setHasBreak] = useState<boolean>(true);
   const [isOnline, setIsOnline] = useState<boolean>(worker.availability.isOnline);
 
-  // Optional preferred areas state (no hardcoded default or forced minimum)
+  // Working PIN codes (required to go online and receive matching bookings)
   const [pincodesList, setPincodesList] = useState<string[]>(
     worker.workingPincodes && worker.workingPincodes.length > 0
       ? worker.workingPincodes
@@ -88,6 +88,14 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
   );
   const [newPincode, setNewPincode] = useState('');
   const [pincodeError, setPincodeError] = useState('');
+  const [checkingPincode, setCheckingPincode] = useState(false);
+
+  // Sync local working PIN codes when backend profile hydrates after mount
+  useEffect(() => {
+    if (Array.isArray(worker.workingPincodes)) {
+      setPincodesList(worker.workingPincodes);
+    }
+  }, [worker.workingPincodes]);
 
   // Time off modal state
   const [isTimeOffModalVisible, setIsTimeOffModalVisible] = useState(false);
@@ -182,19 +190,34 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
     setTimeOffEndDate(end.toISOString().split('T')[0]);
   };
 
-  const handleAddPincode = (codeToAdd?: string) => {
+  const handleAddPincode = async (codeToAdd?: string) => {
     const code = (codeToAdd || newPincode).trim();
     if (!/^\d{6}$/.test(code)) {
-      setPincodeError('Pincode must be exactly 6 digits (e.g. 500032)');
+      setPincodeError('PIN code must be exactly 6 digits (e.g. 500078).');
       return;
     }
     if (pincodesList.includes(code)) {
-      setPincodeError(`Pincode ${code} is already added`);
+      setPincodeError(`PIN code ${code} is already added.`);
       return;
     }
-    setPincodesList((prev) => [...prev, code]);
-    setNewPincode('');
+    setCheckingPincode(true);
     setPincodeError('');
+    try {
+      const check = await workerApiService.checkServiceablePincode(code);
+      if (!check.serviceable) {
+        setPincodeError(
+          check.message || `PIN code ${code} is not active in HomeEase service areas.`
+        );
+        return;
+      }
+      setPincodesList((prev) => (prev.includes(code) ? prev : [...prev, code]));
+      setNewPincode('');
+      setPincodeError('');
+    } catch {
+      setPincodeError(`Could not verify PIN code ${code}. Check your connection and retry.`);
+    } finally {
+      setCheckingPincode(false);
+    }
   };
 
   const handleRemovePincode = (codeToRemove: string) => {
@@ -241,14 +264,18 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
         await submitKycRegistration(kycPayload);
       }
 
-      // Preferred pincodes are optional on the worker app; persist only when modified
-      // so workers are not blocked by client-side pincode requirements or default lists.
+      if (pincodesList.length === 0) {
+        setPincodeError('Add at least one active working PIN code to receive bookings.');
+        Alert.alert('Working PIN Code Required', 'Add at least one active 6-digit working PIN code before continuing.');
+        return;
+      }
+
+      // Persist working PIN codes strictly when modified (backend validates active service areas & duplicates)
       const prevPins = [...(worker.workingPincodes || [])].map((p) => p.trim()).filter(Boolean).sort().join(',');
       const nextPins = [...pincodesList].map((p) => p.trim()).filter(Boolean).sort().join(',');
       if (nextPins !== prevPins) {
         const savedPins = await updateWorkingPincodes(pincodesList);
         if (!savedPins) {
-          Alert.alert('Save Failed', 'Unable to update your preferred areas on the server. Please try again.');
           return;
         }
       }
@@ -601,14 +628,14 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
           )}
         </PremiumCard>
 
-        {/* 5. Optional preferred areas (no worker-side pincode restriction) */}
+        {/* 5. Required working PIN codes (validated against active admin service areas) */}
         <PremiumCard style={styles.card}>
           <View style={styles.cardHeader}>
             <Ionicons name="location-outline" size={18} color={colors.primary} />
-            <Text style={styles.cardTitle}>Preferred Areas (Optional)</Text>
+            <Text style={styles.cardTitle}>Working PIN Codes</Text>
           </View>
           <Text style={styles.cardSub}>
-            Optional only — workers are not restricted to specific pincodes on this app. Leave blank to rely on your live GPS location, service skills, and availability (server-side matching rules still apply).
+            Required to go online. Only bookings in your verified working PIN codes will be dispatched to your account.
           </Text>
 
           {/* Active Pincodes Badges */}
@@ -634,7 +661,7 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
             <View style={styles.noTimeOffBox}>
               <Ionicons name="navigate-outline" size={16} color={colors.primary} />
               <Text style={styles.noTimeOffText}>
-                No preferred area codes added. Eligible nearby bookings use your live location.
+                Add at least one active 6-digit PIN code above to go online and receive bookings.
               </Text>
             </View>
           )}
@@ -654,12 +681,13 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
               maxLength={6}
             />
             <TouchableOpacity
-              style={styles.addPincodeBtn}
-              onPress={() => handleAddPincode()}
+              style={[styles.addPincodeBtn, checkingPincode && { opacity: 0.6 }]}
+              onPress={() => void handleAddPincode()}
+              disabled={checkingPincode}
               activeOpacity={0.8}
             >
               <Ionicons name="add" size={16} color="#FFFFFF" />
-              <Text style={styles.addPincodeBtnText}>Add</Text>
+              <Text style={styles.addPincodeBtnText}>{checkingPincode ? 'Checking…' : 'Add'}</Text>
             </TouchableOpacity>
           </View>
           {pincodeError ? <Text style={styles.pincodeErrorText}>{pincodeError}</Text> : null}

@@ -113,10 +113,13 @@ class LocationService {
       ]).catch(() => null);
 
       if (!position) {
-        position = await Location.getLastKnownPositionAsync().catch(() => null);
+        const lastKnown = await Location.getLastKnownPositionAsync().catch(() => null);
+        if (lastKnown && (!lastKnown.timestamp || Date.now() - lastKnown.timestamp <= 120_000)) {
+          position = lastKnown;
+        }
       }
       if (!position) {
-        return this.lastLocation;
+        return null;
       }
 
       const { latitude, longitude, heading, speed, accuracy } = position.coords;
