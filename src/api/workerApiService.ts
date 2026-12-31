@@ -700,8 +700,8 @@ class WorkerApiService {
       const payload: any = {
         userId: activeUserId,
       };
-      if (serviceIds) payload.serviceIds = serviceIds;
-      if (subServiceIds) payload.subServiceIds = subServiceIds;
+      if (serviceIds && serviceIds.length > 0) payload.serviceIds = serviceIds;
+      if (subServiceIds && subServiceIds.length > 0) payload.subServiceIds = subServiceIds;
       if (workingPincodes !== undefined) {
         payload.workingPincodes = Array.isArray(workingPincodes)
           ? workingPincodes.join(', ')
@@ -734,34 +734,38 @@ class WorkerApiService {
     const cleanZone = typeof zone === 'string' && zone.trim() ? zone.trim() : undefined;
 
     // 1. Stream telemetry ping to /workers/stream/ping (Redis GEO set & TTL heartbeat)
-    apiClient.post(
-      API_ENDPOINTS.WORKER.STREAM_PING,
-      {
-        workerId: activeUserId,
-        lat,
-        lng,
-        heading: 0,
-        speed: 0,
-        ...(cleanZone ? { zone: cleanZone } : {}),
-      },
-      {
-        headers: { 'X-User-Id': activeUserId },
-        params: { userId: activeUserId },
-      }
-    )
+    const streamPingPromise = apiClient
+      .post(
+        API_ENDPOINTS.WORKER.STREAM_PING,
+        {
+          workerId: activeUserId,
+          lat,
+          lng,
+          heading: 0,
+          speed: 0,
+          ...(cleanZone ? { zone: cleanZone } : {}),
+        },
+        {
+          headers: { 'X-User-Id': activeUserId },
+          params: { userId: activeUserId },
+        }
+      )
       .then((res) => {
         const presence = res?.data?.presence;
         if (presence === 'IGNORED') {
           console.warn('[WorkerApi] /workers/stream/ping returned presence=IGNORED (worker offline, unverified, blocked, or invalid fix).');
+          return { ok: false, presence: 'IGNORED' };
         }
+        return { ok: true, presence: presence || 'ALIVE' };
       })
       .catch((err: any) => {
         const status = err?.response?.status ?? err?.status ?? 'network';
         console.warn(`[WorkerApi] /workers/stream/ping failed (status=${status}).`);
+        return { ok: false, status };
       });
 
     // 2. Duty location write
-    const response = await apiClient.post(
+    const locationWritePromise = apiClient.post(
       API_ENDPOINTS.WORKER.LOCATION,
       { lat, lng, userId: activeUserId },
       {
@@ -769,8 +773,45 @@ class WorkerApiService {
         params: { userId: activeUserId },
       }
     );
+
+    const [streamResult, response] = await Promise.all([streamPingPromise, locationWritePromise]);
+    if (!streamResult.ok) {
+      console.warn('[WorkerApi] Redis presence heartbeat did not confirm ALIVE; caller should refresh eligibility.');
+    }
     const data = (response.data as any)?.message || response.data;
     return typeof data === 'string' ? data : 'Worker live location updated successfully.';
+  }
+
+  /**
+   * 3.3 Check whether a 6-digit PIN code is active in Admin Service Areas (public endpoint).
+   */
+  public async checkServiceablePincode(
+    pincode: string
+  ): Promise<{ serviceable: boolean; pincode: string; areaName?: string; city?: string; state?: string; message?: string }> {
+    const clean = (pincode || '').replace(/\D/g, '');
+    if (clean.length !== 6) {
+      return { serviceable: false, pincode: clean, message: 'PIN code must be exactly 6 digits.' };
+    }
+    const response = await apiClient.get<any>(API_ENDPOINTS.SERVICEABILITY.CHECK, {
+      params: { pincode: clean },
+    });
+    const data = (response.data as any)?.data ?? response.data;
+    return {
+      serviceable: Boolean(data?.serviceable),
+      pincode: data?.pincode || clean,
+      areaName: data?.areaName || undefined,
+      city: data?.city || undefined,
+      state: data?.state || undefined,
+      message: data?.message || undefined,
+    };
+  }
+
+  public async getActiveServiceablePincodes(): Promise<
+    Array<{ pincode: string; areaName?: string; city?: string; state?: string }>
+  > {
+    const response = await apiClient.get<any>(API_ENDPOINTS.SERVICEABILITY.ACTIVE_PINCODES);
+    const data = (response.data as any)?.data ?? response.data;
+    return Array.isArray(data) ? data : [];
   }
 
   public async updateLiveLocation(lat: number, lng: number, zone?: string): Promise<string> {

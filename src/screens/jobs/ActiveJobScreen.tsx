@@ -672,7 +672,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
               onPress={handleStartTravelling}
               icon={<Ionicons name="navigate-outline" size={20} color="#FFFFFF" />}
             />
-          ) : currentJob.status === 'travelling' ? (
+          ) : currentJob.status === 'travelling' || (currentJob.status === 'accepted' && currentJob.bookingType === 'SCHEDULED') ? (
             <PrimaryButton
               title={isArriving ? 'Confirming arrival...' : 'I Have Arrived'}
               size="lg"

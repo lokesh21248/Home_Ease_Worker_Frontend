@@ -42,44 +42,36 @@ function loadTs(relPath) {
   return mod.exports;
 }
 
-test('AvailabilitySetupScreen has no hardcoded default working pincodes and does not require a minimum pincode count', () => {
+test('AvailabilitySetupScreen requires active working PIN codes, validates against backend service areas, and rejects duplicates', () => {
   const src = readRel('src/screens/auth/AvailabilitySetupScreen.tsx');
   assert.equal(
     src.includes("['500081', '500072', '500032', '500033', '500034', '500104']"),
     false,
     'Must not prefill hardcoded working pincodes'
   );
-  assert.equal(
-    src.includes('At least 1 active working pincode is required'),
-    false,
-    'Must allow removing the last preferred pincode without blocking'
-  );
-  assert.equal(
-    src.includes('Bookings created in these postal pincodes will match and dispatch to your account'),
-    false,
-    'Must not claim dispatch is restricted strictly to configured pincodes'
-  );
-  assert.equal(src.includes('Preferred Areas (Optional)'), true);
+  assert.equal(src.includes('checkServiceablePincode(code)'), true, 'Must verify PIN against active admin service areas');
+  assert.equal(src.includes('pincodesList.includes(code)'), true, 'Must reject duplicate PIN codes');
+  assert.equal(src.includes('Add at least one active working PIN code'), true, 'Must require at least one active working PIN code');
+  assert.equal(src.includes('Working PIN Codes'), true);
   assert.equal(src.includes('nextPins !== prevPins'), true, 'Should only call updateWorkingPincodes when changed');
 });
 
-test('HomeDashboardScreen does not treat NO_WORKING_PINCODES as a client-side setup banner blocker', () => {
+test('HomeDashboardScreen treats NO_WORKING_PINCODES and ACCOUNT_BLOCKED as setup blockers and routes to AvailabilitySetup', () => {
   const src = readRel('src/screens/dashboard/HomeDashboardScreen.tsx');
-  assert.match(src, /const SETUP_CODES = \['KYC_NOT_VERIFIED', 'NO_SERVICES'\];/);
-  assert.equal(src.includes('services and pincodes are selected'), false);
+  assert.match(src, /const SETUP_CODES = \['KYC_NOT_VERIFIED', 'NO_SERVICES', 'NO_WORKING_PINCODES', 'ACCOUNT_BLOCKED'\];/);
+  assert.equal(src.includes("navigation.navigate('AvailabilitySetup', { isOnboarding: false })"), true);
 });
 
-test('ProfileScreen frames working areas as optional rather than required operating pincodes', () => {
+test('ProfileScreen shows Working PIN Codes as required for booking dispatch', () => {
   const src = readRel('src/screens/profile/ProfileScreen.tsx');
-  assert.equal(src.includes('Operating Pincodes'), false);
-  assert.equal(src.includes('Configure Operating Pincodes'), false);
-  assert.equal(src.includes('Preferred Areas (Optional)'), true);
+  assert.equal(src.includes('Working PIN Codes'), true);
+  assert.equal(src.includes('Preferred Areas (Optional)'), false);
 });
 
 test('AppContext and ServiceSelectionScreen do not wipe backend workingPincodes with empty arrays during service updates', () => {
   const appCtx = readRel('src/state/AppContext.tsx');
-  assert.match(appCtx, /worker\.workingPincodes\?\.length \? worker\.workingPincodes : undefined/);
-  assert.equal(appCtx.includes('fetchJobRequests') && !/\.filter\([^)]*pincode/i.test(appCtx), true);
+  assert.match(appCtx, /worker\.selectedServices\?\.length \? worker\.selectedServices : undefined/);
+  assert.equal(appCtx.includes('Duplicate PIN code'), true, 'Must reject duplicate PIN codes in updateWorkingPincodes');
 
   const svcSel = readRel('src/screens/auth/ServiceSelectionScreen.tsx');
   assert.match(svcSel, /worker\.workingPincodes\?\.length \? worker\.workingPincodes : undefined/);

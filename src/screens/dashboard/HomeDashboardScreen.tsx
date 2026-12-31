@@ -75,13 +75,22 @@ export const HomeDashboardScreen: React.FC = () => {
   // phone, or a comparison of IDs, never decides "Online" or "Complete setup".
   const availability = describeAvailability(eligibility);
   const isOnline = availability.switchOn;
-  const SETUP_CODES = ['KYC_NOT_VERIFIED', 'NO_SERVICES'];
+  const SETUP_CODES = ['KYC_NOT_VERIFIED', 'NO_SERVICES', 'NO_WORKING_PINCODES', 'ACCOUNT_BLOCKED'];
   const setupMissing = availability.missing.filter((m) => SETUP_CODES.includes(m.code));
   const needsPartnerSetup = setupMissing.length > 0;
 
   const handleAvailabilityAction = useCallback(
     async (kind: 'ENABLE_LOCATION' | 'COMPLETE_SETUP') => {
       if (kind === 'COMPLETE_SETUP') {
+        const codes = new Set(availability.missing.map((m) => m.code));
+        if (!codes.has('KYC_NOT_VERIFIED') && !codes.has('ACCOUNT_BLOCKED') && codes.has('NO_WORKING_PINCODES')) {
+          navigation.navigate('AvailabilitySetup', { isOnboarding: false });
+          return;
+        }
+        if (!codes.has('KYC_NOT_VERIFIED') && !codes.has('ACCOUNT_BLOCKED') && codes.has('NO_SERVICES')) {
+          navigation.navigate('ServiceSelection', { isOnboarding: false });
+          return;
+        }
         navigation.navigate('CreateAccount', { phoneNumber: worker.phone || '' });
         return;
       }
@@ -153,6 +162,7 @@ export const HomeDashboardScreen: React.FC = () => {
           ? fetchAllScheduleSlots().catch(() => {})
           : fetchSchedules().catch(() => {}),
         refreshLocation().catch(() => {}),
+        refreshEligibility().catch(() => {}),
       ]);
     } finally {
       setRefreshing(false);
@@ -418,10 +428,10 @@ export const HomeDashboardScreen: React.FC = () => {
                 customerName={slot.customerName || slot.user?.fullName}
                 scheduledTime={time}
                 scheduledDate={date}
-                locality={slot.locality || slot.customerAddress || 'Address to confirm'}
-                durationMins={slot.durationMins || 60}
+                locality={slot.address || slot.locality || slot.customerAddress || 'Address to confirm'}
+                durationMins={slot.durationMinutes || slot.durationMins || 60}
                 status={slot.status || 'CONFIRMED'}
-                payoutAmount={slot.payoutAmount ?? slot.totalAmount ?? slot.price}
+                payoutAmount={slot.workerPayout ?? slot.payoutAmount ?? slot.totalAmount ?? slot.price}
                 onPress={() => navigation.navigate('MainTabs', { screen: 'SlotsTab' })}
               />
             );

@@ -74,10 +74,10 @@ export const ProfileScreen: React.FC = () => {
     },
     {
       id: 'pincodes',
-      title: 'Preferred Areas (Optional)',
+      title: 'Working PIN Codes',
       subtitle: worker.workingPincodes && worker.workingPincodes.length > 0
-        ? `Optional preference (${worker.workingPincodes.slice(0, 3).join(', ')}${worker.workingPincodes.length > 3 ? '...' : ''})`
-        : 'Optional — eligible bookings match by location & service',
+        ? `Serving: ${worker.workingPincodes.slice(0, 3).join(', ')}${worker.workingPincodes.length > 3 ? ` (+${worker.workingPincodes.length - 3})` : ''}`
+        : 'Required — add active PIN codes to receive bookings',
       icon: 'location-outline' as const,
       onPress: () => navigation.navigate('AvailabilitySetup', { isOnboarding: false }),
     },
@@ -240,10 +240,10 @@ export const ProfileScreen: React.FC = () => {
           </View>
         </PremiumCard>
 
-        {/* Optional Preferred Areas Preview Card */}
+        {/* Working PIN Codes Preview Card */}
         <PremiumCard style={styles.card}>
           <View style={styles.sectionHeaderBetween}>
-            <Text style={styles.sectionTitle}>Preferred Areas (Optional)</Text>
+            <Text style={styles.sectionTitle}>Working PIN Codes</Text>
             <TouchableOpacity
               onPress={() => navigation.navigate('AvailabilitySetup', { isOnboarding: false })}
               style={styles.editLinkBtn}
@@ -268,7 +268,7 @@ export const ProfileScreen: React.FC = () => {
                 activeOpacity={0.7}
               >
                 <Ionicons name="navigate-outline" size={16} color={colors.primary} />
-                <Text style={styles.emptyTradesText}>No area restriction set (optional)</Text>
+                <Text style={styles.emptyTradesText}>No working PIN codes added — tap to configure</Text>
               </TouchableOpacity>
             )}
           </View>

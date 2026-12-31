@@ -41,6 +41,12 @@ export const API_ENDPOINTS = {
     SCHEDULE_UPCOMING: '/workers/schedule/upcoming',
   },
 
+  // 3b. Public Serviceability (Admin-configured active 6-digit PIN codes)
+  SERVICEABILITY: {
+    CHECK: '/serviceability/check',
+    ACTIVE_PINCODES: '/serviceability/pincodes',
+  },
+
   // 4. Job Dispatch, PIN Verification & Execution
   BOOKINGS: {
     ACCEPT: (bookingId: string) => `/workers/bookings/${bookingId}/accept`,
