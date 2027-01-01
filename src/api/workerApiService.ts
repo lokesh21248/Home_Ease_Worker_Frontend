@@ -2,7 +2,7 @@ import axios from 'axios';
 import apiClient, { isJwtToken } from './client';
 import { API_ENDPOINTS, BASE_API_URL, BASE_TRACKING_URL } from './endpoints';
 import { resolveBookingUuid, isValidUuid } from '../utils/uuid';
-import { DaySchedule, TimeOffItem, WorkerScheduleSlot, WorkerTodaySchedule } from '../types';
+import { DateAvailabilityRecord, DateSlotWindow, DaySchedule, TimeOffItem, WorkerScheduleSlot, WorkerTodaySchedule } from '../types';
 import { parseEligibility, type WorkerEligibility } from '../services/workerEligibility';
 
 export interface VerifyOtpResponse {
@@ -1539,6 +1539,45 @@ class WorkerApiService {
     return (response.data as any)?.data ?? response.data;
   }
 
+  public async getDateAvailability(startDate?: string, endDate?: string): Promise<DateAvailabilityRecord[]> {
+    if (!apiClient.hasSignedSession()) {
+      return [];
+    }
+    const activeUserId = this.getRequiredUserId('load per-date availability');
+    const params: Record<string, string> = { userId: activeUserId };
+    if (startDate) params.startDate = startDate;
+    if (endDate) params.endDate = endDate;
+    const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.AVAILABILITY_DATES, {
+      headers: { 'X-User-Id': activeUserId },
+      params,
+    });
+    const data = (response.data as any)?.data ?? response.data;
+    return Array.isArray(data) ? data : [];
+  }
+
+  public async saveDateAvailability(
+    date: string,
+    slots: DateSlotWindow[],
+    serviceId?: string | null,
+    timezone = 'Asia/Kolkata'
+  ): Promise<DateAvailabilityRecord> {
+    const activeUserId = this.getRequiredUserId('save per-date availability');
+    const response = await apiClient.put<any>(
+      API_ENDPOINTS.WORKER.AVAILABILITY_DATE_DETAIL(date),
+      {
+        date,
+        serviceId: serviceId || null,
+        timezone,
+        slots,
+      },
+      {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      }
+    );
+    return (response.data as any)?.data ?? response.data;
+  }
+
   public async getTimeOff(): Promise<TimeOffItem[]> {
     if (!apiClient.hasSignedSession()) {
       return [];
@@ -1581,9 +1620,10 @@ class WorkerApiService {
   }
 
   public getTodaySchedule(): Promise<WorkerTodaySchedule> {
+    const todayIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().split('T')[0];
     if (!apiClient.hasSignedSession()) {
       return Promise.resolve({
-        date: new Date().toISOString().split('T')[0],
+        date: todayIst,
         totalJobsToday: 0,
         completedCount: 0,
         schedule: [],
@@ -1591,26 +1631,17 @@ class WorkerApiService {
     }
     return this.coalesceRequest('todaySchedule', async () => {
       const activeUserId = this.getRequiredUserId('load today schedule');
-      try {
-        const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.SCHEDULE_TODAY, {
-          headers: { 'X-User-Id': activeUserId },
-          params: { userId: activeUserId },
-        });
-        const data = (response.data as any)?.data ?? response.data;
-        return {
-          date: data?.date || new Date().toISOString().split('T')[0],
-          totalJobsToday: Number(data?.totalJobsToday ?? (data?.schedule?.length || 0)),
-          completedCount: Number(data?.completedCount ?? 0),
-          schedule: Array.isArray(data?.schedule) ? data.schedule : [],
-        };
-      } catch (error: any) {
-        return {
-          date: new Date().toISOString().split('T')[0],
-          totalJobsToday: 0,
-          completedCount: 0,
-          schedule: [],
-        };
-      }
+      const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.SCHEDULE_TODAY, {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      });
+      const data = (response.data as any)?.data ?? response.data;
+      return {
+        date: data?.date || todayIst,
+        totalJobsToday: Number(data?.totalJobsToday ?? (data?.schedule?.length || 0)),
+        completedCount: Number(data?.completedCount ?? 0),
+        schedule: Array.isArray(data?.schedule) ? data.schedule : [],
+      };
     });
   }
 
@@ -1620,16 +1651,12 @@ class WorkerApiService {
     }
     return this.coalesceRequest('upcomingSchedule', async () => {
       const activeUserId = this.getRequiredUserId('load upcoming schedule');
-      try {
-        const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.SCHEDULE_UPCOMING, {
-          headers: { 'X-User-Id': activeUserId },
-          params: { userId: activeUserId },
-        });
-        const data = (response.data as any)?.data ?? response.data;
-        return Array.isArray(data) ? data : [];
-      } catch (error: any) {
-        return [];
-      }
+      const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.SCHEDULE_UPCOMING, {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      });
+      const data = (response.data as any)?.data ?? response.data;
+      return Array.isArray(data) ? data : [];
     });
   }
 }
