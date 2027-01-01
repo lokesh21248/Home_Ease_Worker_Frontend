@@ -1,7 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { colors } from '../theme/colors';
 import { borderRadius, shadows, spacing } from '../theme/spacing';
+
+function getTodayIstAnchorMs(): number {
+  return Date.now() + 5.5 * 60 * 60 * 1000;
+}
 
 export interface CalendarDay {
   dateString: string; // YYYY-MM-DD
@@ -22,21 +26,22 @@ export const SlotCalendar: React.FC<SlotCalendarProps> = ({
   onSelectDate,
   daysCount = 14,
 }) => {
+  const [istAnchorMs] = useState<number>(getTodayIstAnchorMs);
+
   const days: CalendarDay[] = useMemo(() => {
     const list: CalendarDay[] = [];
-    const today = new Date();
+    const nowIst = new Date(istAnchorMs);
+    const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
     for (let i = 0; i < daysCount; i++) {
-      const d = new Date(today);
-      d.setDate(today.getDate() + i);
-
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
+      const d = new Date(Date.UTC(nowIst.getUTCFullYear(), nowIst.getUTCMonth(), nowIst.getUTCDate() + i));
+      const year = d.getUTCFullYear();
+      const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(d.getUTCDate()).padStart(2, '0');
       const dateString = `${year}-${month}-${day}`;
 
-      const dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
-      const dayNumber = d.getDate();
+      const dayName = weekdayNames[d.getUTCDay()];
+      const dayNumber = d.getUTCDate();
       const isToday = i === 0;
 
       list.push({
@@ -48,7 +53,7 @@ export const SlotCalendar: React.FC<SlotCalendarProps> = ({
     }
 
     return list;
-  }, [daysCount]);
+  }, [daysCount, istAnchorMs]);
 
   return (
     <View style={styles.container}>

@@ -183,10 +183,9 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
   };
 
   const setQuickTimeOff = (daysAhead: number, durationDays: number) => {
-    const start = new Date();
-    start.setDate(start.getDate() + daysAhead);
-    const end = new Date(start);
-    end.setDate(end.getDate() + durationDays - 1);
+    const todayIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const start = new Date(Date.UTC(todayIst.getUTCFullYear(), todayIst.getUTCMonth(), todayIst.getUTCDate() + daysAhead));
+    const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate() + durationDays - 1));
     setTimeOffStartDate(start.toISOString().split('T')[0]);
     setTimeOffEndDate(end.toISOString().split('T')[0]);
   };
@@ -295,7 +294,11 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
         };
       });
 
-      await saveWeeklySchedule(schedulePayload);
+      const savedSchedule = await saveWeeklySchedule(schedulePayload);
+      if (!savedSchedule) {
+        Alert.alert('Save Failed', 'Unable to save your weekly availability to the server. Please check your connection and try again.');
+        return;
+      }
 
       updateAvailability({
         days: selectedDays,
