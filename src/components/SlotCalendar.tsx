@@ -1,7 +1,11 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { colors } from '../theme/colors';
 import { borderRadius, shadows, spacing } from '../theme/spacing';
+
+function getTodayIstAnchorMs(): number {
+  return Date.now() + 5.5 * 60 * 60 * 1000;
+}
 
 export interface CalendarDay {
   dateString: string; // YYYY-MM-DD
@@ -22,9 +26,11 @@ export const SlotCalendar: React.FC<SlotCalendarProps> = ({
   onSelectDate,
   daysCount = 14,
 }) => {
+  const [istAnchorMs] = useState<number>(getTodayIstAnchorMs);
+
   const days: CalendarDay[] = useMemo(() => {
     const list: CalendarDay[] = [];
-    const nowIst = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const nowIst = new Date(istAnchorMs);
     const weekdayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
     for (let i = 0; i < daysCount; i++) {
@@ -47,7 +53,7 @@ export const SlotCalendar: React.FC<SlotCalendarProps> = ({
     }
 
     return list;
-  }, [daysCount]);
+  }, [daysCount, istAnchorMs]);
 
   return (
     <View style={styles.container}>
