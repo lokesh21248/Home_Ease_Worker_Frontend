@@ -34,4 +34,11 @@ test('AppContext wires per-date availability state and AvailabilitySetupScreen c
 
   const cal = readRel('src/components/SlotCalendar.tsx');
   assert.match(cal, /5\.5\s*\*\s*60\s*\*\s*60\s*\*\s*1000/);
+
+  const slots = readRel('src/screens/slots/SlotsScreen.tsx');
+  assert.match(slots, /Select All Slots/);
+  assert.match(slots, /Clear Selection/);
+  assert.match(slots, /Save Schedule/);
+  assert.match(slots, /saveDateAvailability\(/);
+  assert.match(slots, /scheduledDateKey\(slot\.scheduledAt\)/);
 });
