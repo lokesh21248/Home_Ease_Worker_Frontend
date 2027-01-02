@@ -307,7 +307,11 @@ export const HomeDashboardScreen: React.FC = () => {
               </View>
               <View style={styles.nextStepBody}>
                 <Text style={styles.nextStepEyebrow}>YOUR NEXT STEP</Text>
-                <Text style={styles.nextStepTitle}>{WORKER_NEXT_STEP[activeJob.status]}</Text>
+                <Text style={styles.nextStepTitle}>
+                  {activeJob.status === 'accepted' && activeJob.bookingType === 'SCHEDULED'
+                    ? 'Arrive at the scheduled appointment and tap I Have Arrived'
+                    : WORKER_NEXT_STEP[activeJob.status]}
+                </Text>
                 <Text style={styles.nextStepDetail}>Tap the current job below to continue.</Text>
               </View>
             </View>
@@ -315,10 +319,16 @@ export const HomeDashboardScreen: React.FC = () => {
               job={activeJob}
               onPress={() => openActiveJob(activeJob)}
               onPressNavigate={() => {
-                if (activeJob.status === 'travelling') {
+                const scheduledJob =
+                  activeJob.bookingType === 'SCHEDULED' ||
+                  String(activeJob.bookingType || '').trim().toUpperCase() === 'SCHEDULED';
+                if (activeJob.status === 'travelling' && !scheduledJob) {
                   const bookingId = resolveBookingUuid(activeJob.bookingId, activeJob.id);
                   navigation.navigate('NavigationTracking', { job: { ...activeJob, bookingId } });
-                } else if (activeJob.location?.latitude && activeJob.location?.longitude) {
+                } else if (
+                  (activeJob.location?.latitude && activeJob.location?.longitude) ||
+                  activeJob.location?.address
+                ) {
                   openTurnByTurnNavigation({
                     latitude: activeJob.location.latitude,
                     longitude: activeJob.location.longitude,

@@ -36,9 +36,12 @@ export const useAppNavigation = () => {
         case 'Wallet':
           router.push('/wallet');
           break;
+        case 'Slots':
+          router.push('/slots');
+          break;
         case 'MainTabs':
           if (params?.screen === 'HomeTab') router.push('/(tabs)');
-          else if (params?.screen === 'SlotsTab') router.push('/(tabs)/slots');
+          else if (params?.screen === 'SlotsTab') router.push('/slots');
           else if (params?.screen === 'JobsTab') router.push('/(tabs)/jobs');
           else if (params?.screen === 'EarningsTab') router.push('/(tabs)/earnings');
           else if (params?.screen === 'ProfileTab') router.push('/(tabs)/profile');
@@ -122,7 +125,7 @@ export const useAppNavigation = () => {
       } else if (targetName === 'MainTabs') {
         if (targetParams?.screen === 'EarningsTab') router.replace('/(tabs)/earnings');
         else if (targetParams?.screen === 'JobsTab') router.replace('/(tabs)/jobs');
-        else if (targetParams?.screen === 'SlotsTab') router.replace('/(tabs)/slots');
+        else if (targetParams?.screen === 'SlotsTab') router.replace('/slots');
         else if (targetParams?.screen === 'ProfileTab') router.replace('/(tabs)/profile');
         else router.replace('/(tabs)');
       } else {

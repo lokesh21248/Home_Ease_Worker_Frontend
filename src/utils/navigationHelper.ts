@@ -19,6 +19,17 @@ export const openTurnByTurnNavigation = async ({
   address,
 }: NavigationTarget): Promise<void> => {
   if (!latitude || !longitude) {
+    const cleanAddress = (address || '').trim();
+    if (cleanAddress && cleanAddress !== 'Customer Location' && cleanAddress !== 'Service address') {
+      const encodedAddress = encodeURIComponent(cleanAddress);
+      const addressMapUrl = `https://www.google.com/maps/search/?api=1&query=${encodedAddress}`;
+      try {
+        await Linking.openURL(addressMapUrl);
+        return;
+      } catch {
+        // fall through to alert
+      }
+    }
     Alert.alert('Location Missing', 'Customer GPS coordinates are unavailable for this booking.');
     return;
   }

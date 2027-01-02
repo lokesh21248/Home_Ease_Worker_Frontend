@@ -92,9 +92,15 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
 
   // ───────────────────────── provider road route (distance, ETA, steps) ─────────────────────────
 
+  const isScheduledJob =
+    job.bookingType === 'SCHEDULED' ||
+    String(job.bookingType || '').trim().toUpperCase() === 'SCHEDULED' ||
+    (!job.bookingType && Boolean(job.scheduledAt));
+
   const loadRoute = useCallback(
     async (reason: 'INITIAL' | 'PERIODIC' | 'OFF_ROUTE') => {
       if (job.bookingType === 'SCHEDULED') return;
+      if (isScheduledJob) return;
       if (routeInFlight.current) return;
       routeInFlight.current = true;
       lastRouteAttemptAt.current = Date.now();
@@ -130,7 +136,7 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
         routeInFlight.current = false;
       }
     },
-    [bookingId]
+    [bookingId, job.bookingType, isScheduledJob]
   );
 
   // ───────────────────────── start trip + live GPS ─────────────────────────
@@ -138,6 +144,12 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
   useEffect(() => {
     // Strictly disable live GPS tracking, WS tracking, and route requests for SCHEDULED bookings.
     if (job.bookingType === 'SCHEDULED') {
+      void workerTrackingLifecycle.stopTracking(bookingId, 'STOPPED', false);
+      setRouteNotice('Live tracking is disabled for scheduled bookings.');
+      return;
+    }
+    if (isScheduledJob) {
+      void workerTrackingLifecycle.stopTracking(bookingId, 'STOPPED', false);
       setRouteNotice('Live tracking is disabled for scheduled bookings.');
       return;
     }
@@ -193,7 +205,8 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
           }
         },
         undefined,
-        { latitude: job.location.latitude, longitude: job.location.longitude }
+        { latitude: job.location.latitude, longitude: job.location.longitude },
+        job.bookingType
       );
     })();
 
@@ -280,7 +293,7 @@ export const NavigationTrackingScreen: React.FC<Props> = ({ navigation, route })
     .slice(0, 2)
     .toUpperCase();
 
-  if (job.bookingType === 'SCHEDULED') {
+  if (job.bookingType === 'SCHEDULED' || isScheduledJob) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
         <CustomHeader

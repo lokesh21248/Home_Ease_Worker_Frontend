@@ -149,6 +149,13 @@ export const useUpdateJobStatusMutation = () => {
       const bId = resolveBookingUuid(activeJob.bookingId, activeJob.id);
 
       if (status === 'travelling') {
+        const isScheduled =
+          activeJob.bookingType === 'SCHEDULED' ||
+          String(activeJob.bookingType || '').trim().toUpperCase() === 'SCHEDULED' ||
+          (!activeJob.bookingType && Boolean(activeJob.scheduledAt));
+        if (isScheduled) {
+          throw new Error('Live travel tracking is disabled for scheduled bookings.');
+        }
         await workerApiService.startTravelling(bId);
       } else if (status === 'arrived') {
         await workerApiService.arriveAtCustomer(bId);

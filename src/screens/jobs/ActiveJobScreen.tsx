@@ -48,6 +48,13 @@ const STATUS_STEPS: { key: JobStatus; label: string; icon: keyof typeof Ionicons
   { key: 'completed', label: 'Completed', icon: 'shield-checkmark-outline' },
 ];
 
+const SCHEDULED_STATUS_STEPS: { key: JobStatus; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'accepted', label: 'Scheduled', icon: 'calendar-outline' },
+  { key: 'arrived', label: 'Arrived', icon: 'location-outline' },
+  { key: 'started', label: 'In Progress', icon: 'timer-outline' },
+  { key: 'completed', label: 'Completed', icon: 'shield-checkmark-outline' },
+];
+
 const NEXT_STEP: Record<JobStatus, { title: string; description: string }> = {
   requested: { title: 'Review your booking', description: 'Check the job details before continuing.' },
   accepted: { title: 'Start travelling', description: 'Tap the button below when you are ready to travel to the customer.' },
@@ -72,13 +79,18 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
     setActiveJobDirectly,
   } = useApp();
 
-  const currentJob: Job | null = activeJob || initialJob || null;
+  const routeBookingId = (route.params as any)?.bookingId;
+  const activeMatchesRoute =
+    !routeBookingId ||
+    activeJob?.bookingId === routeBookingId ||
+    activeJob?.id === routeBookingId;
+  const currentJob: Job | null = (activeMatchesRoute ? activeJob : null) || initialJob || activeJob || null;
 
   useEffect(() => {
-    if (!activeJob && initialJob) {
+    if (initialJob && (!activeJob || !activeMatchesRoute)) {
       setActiveJobDirectly(initialJob);
     }
-  }, [activeJob, initialJob, setActiveJobDirectly]);
+  }, [activeJob, activeMatchesRoute, initialJob, setActiveJobDirectly]);
 
   const resolvedBookingId = resolveBookingUuid(
     (route.params as any)?.bookingId,
@@ -316,8 +328,14 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
     );
   };
 
+  const isScheduledCurrentJob =
+    currentJob?.bookingType === 'SCHEDULED' ||
+    String(currentJob?.bookingType || '').trim().toUpperCase() === 'SCHEDULED' ||
+    (!currentJob?.bookingType && Boolean(currentJob?.scheduledAt));
+  const activeStatusSteps = isScheduledCurrentJob ? SCHEDULED_STATUS_STEPS : STATUS_STEPS;
+
   const getStepIndex = (status: JobStatus) => {
-    return STATUS_STEPS.findIndex((s) => s.key === status);
+    return activeStatusSteps.findIndex((s) => s.key === status);
   };
 
   const currentStepIdx = currentJob ? getStepIndex(currentJob.status) : 0;
@@ -374,22 +392,30 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
         ) : <View style={styles.stageHero}>
           <View style={styles.stageMeta}>
             <Text style={styles.stageCounter}>
-              {currentStepIdx < 0 ? 'Booking details' : `STEP ${currentStepIdx + 1} OF ${STATUS_STEPS.length}`}
+              {currentStepIdx < 0 ? 'Booking details' : `STEP ${currentStepIdx + 1} OF ${activeStatusSteps.length}`}
             </Text>
             <View style={styles.stageStatusChip}>
               <Ionicons
-                name={STATUS_STEPS[Math.max(0, currentStepIdx)]?.icon || 'information-circle-outline'}
+                name={activeStatusSteps[Math.max(0, currentStepIdx)]?.icon || 'information-circle-outline'}
                 size={15}
                 color={colors.primary}
               />
               <Text style={styles.stageStatusText}>
-                {STATUS_STEPS[Math.max(0, currentStepIdx)]?.label || currentJob.status}
+                {activeStatusSteps[Math.max(0, currentStepIdx)]?.label || currentJob.status}
               </Text>
             </View>
           </View>
-          <Text style={styles.stageTitle}>{NEXT_STEP[currentJob.status].title}</Text>
-          <Text style={styles.stageDescription}>{NEXT_STEP[currentJob.status].description}</Text>
-          {currentJob.status === 'travelling' && currentJob.bookingType !== 'SCHEDULED' ? (
+          <Text style={styles.stageTitle}>
+            {isScheduledCurrentJob && currentJob.status === 'accepted'
+              ? 'Arrive at customer location'
+              : NEXT_STEP[currentJob.status].title}
+          </Text>
+          <Text style={styles.stageDescription}>
+            {isScheduledCurrentJob && currentJob.status === 'accepted'
+              ? 'Open directions in Maps if needed, then tap I Have Arrived when you reach the customer.'
+              : NEXT_STEP[currentJob.status].description}
+          </Text>
+          {currentJob.status === 'travelling' && currentJob.bookingType !== 'SCHEDULED' && !isScheduledCurrentJob ? (
             <TouchableOpacity
               style={styles.mapLink}
               onPress={() => navigation.navigate('NavigationTracking', { job: currentJob })}
@@ -529,8 +555,8 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
         <LocationCard
           address={currentJob.location.address}
           pincode={currentJob.location.pincode}
-          distanceKm={currentJob.location.distanceKm}
-          etaMinutes={currentJob.estimatedArrivalMinutes}
+          distanceKm={isScheduledCurrentJob ? undefined : currentJob.location.distanceKm}
+          etaMinutes={isScheduledCurrentJob ? undefined : currentJob.estimatedArrivalMinutes}
           customerPhone={currentJob.customer.phone}
           onNavigate={() => openTurnByTurnNavigation({
             latitude: currentJob.location.latitude,
@@ -663,7 +689,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
       {['accepted', 'travelling', 'arrived', 'started'].includes(currentJob.status) ? (
         <View style={styles.focusFooter}>
           {currentJob.status === 'started' ? <Text style={styles.footerHint}>Submit required proof and payment details</Text> : null}
-          {currentJob.status === 'accepted' && currentJob.bookingType !== 'SCHEDULED' ? (
+          {currentJob.status === 'accepted' && currentJob.bookingType !== 'SCHEDULED' && !isScheduledCurrentJob ? (
             <PrimaryButton
               title={isStartingTravel ? 'Starting travel...' : 'Start Travelling'}
               size="lg"
@@ -672,7 +698,7 @@ export const ActiveJobScreen: React.FC<Props> = ({ navigation, route }) => {
               onPress={handleStartTravelling}
               icon={<Ionicons name="navigate-outline" size={20} color="#FFFFFF" />}
             />
-          ) : currentJob.status === 'travelling' || (currentJob.status === 'accepted' && currentJob.bookingType === 'SCHEDULED') ? (
+          ) : currentJob.status === 'travelling' || (currentJob.status === 'accepted' && (currentJob.bookingType === 'SCHEDULED' || isScheduledCurrentJob)) ? (
             <PrimaryButton
               title={isArriving ? 'Confirming arrival...' : 'I Have Arrived'}
               size="lg"

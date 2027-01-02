@@ -217,10 +217,21 @@ class WorkerTrackingLifecycleManager {
     bookingId: string,
     onLocationUpdate?: (loc: WorkerLocationFrame) => void,
     _legacyOnDistance?: unknown,
-    destination?: Destination
+    destination?: Destination,
+    bookingType?: string | null
   ): Promise<TrackingStatus> {
     if (!bookingId) {
       return this.status;
+    }
+    if (String(bookingType || '').trim().toUpperCase() === 'SCHEDULED') {
+      if (this.activeBookingId === bookingId || this.isTrackingActive(bookingId)) {
+        await this.stopTracking(bookingId, 'STOPPED', false);
+      }
+      return {
+        ...this.status,
+        state: 'IDLE',
+        message: 'Live tracking is disabled for scheduled bookings.',
+      };
     }
     const lat = destination?.lat ?? destination?.latitude;
     const lng = destination?.lng ?? destination?.longitude;

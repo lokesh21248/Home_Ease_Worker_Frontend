@@ -55,3 +55,35 @@ test('JobDetailsScreen, ActiveJobScreen, and NavigationTrackingScreen block in-a
   assert.ok(nav.includes("if (job.bookingType === 'SCHEDULED')"), 'must block GPS/route tracking for SCHEDULED');
   assert.ok(nav.includes('Live Tracking Disabled'), 'must show honest disabled notice for SCHEDULED');
 });
+
+test('Defense-in-depth: TrackingLifecycleManager, HomeDashboard, ActiveJobCard, ActiveJobScreen, and routes isolate SCHEDULED tracking while keeping scheduled completion workflow', () => {
+  const tlm = read('src/services/TrackingLifecycleManager.ts');
+  assert.match(tlm, /bookingType\?:\s*string \| null/);
+  assert.match(tlm, /String\(bookingType \|\| ''\)\.trim\(\)\.toUpperCase\(\) === 'SCHEDULED'/);
+
+  const dash = read('src/screens/dashboard/HomeDashboardScreen.tsx');
+  assert.match(dash, /activeJob\.status === 'travelling' && !scheduledJob/);
+
+  const activeCard = read('src/components/ActiveJobCard.tsx');
+  assert.match(activeCard, /accepted:\s*isScheduled \? 'Manage appointment' : 'Start travelling'/);
+
+  const activeScreen = read('src/screens/jobs/ActiveJobScreen.tsx');
+  assert.match(activeScreen, /SCHEDULED_STATUS_STEPS/);
+  assert.match(activeScreen, /Arrive at customer location/);
+
+  const details = read('src/screens/jobs/JobDetailsScreen.tsx');
+  assert.match(details, /Manage Scheduled Appointment/);
+
+  const navHelper = read('src/utils/navigationHelper.ts');
+  assert.match(navHelper, /google\.com\/maps\/search\/\?api=1&query=/);
+});
+
+test('SlotsScreen is registered as a root Stack route (/slots) rather than a hidden href:null tab', () => {
+  assert.ok(fs.existsSync(path.join(ROOT, 'app/slots.tsx')), 'app/slots.tsx must exist');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'app/(tabs)/slots.tsx')), 'hidden app/(tabs)/slots.tsx must be removed');
+  assert.match(read('app/_layout.tsx'), /<Stack\.Screen name="slots"/);
+  assert.doesNotMatch(read('app/(tabs)/_layout.tsx'), /name="slots"/);
+  const nav = read('src/navigation/useAppNavigation.ts');
+  assert.match(nav, /router\.push\('\/slots'\)/);
+  assert.doesNotMatch(nav, /\/\(tabs\)\/slots/);
+});
