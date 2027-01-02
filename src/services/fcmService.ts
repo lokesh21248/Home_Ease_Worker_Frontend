@@ -21,7 +21,6 @@ export interface RemoteMessage {
 }
 
 type MessageHandler = (message: RemoteMessage) => void;
-type NotificationResponseHandler = (data: Record<string, any>) => void;
 
 // Safe dynamic accessor for expo-notifications to prevent compile errors when package is missing
 function getExpoNotifications(): any | null {
@@ -46,8 +45,6 @@ function getFirebaseMessaging(): any | null {
 
 class FCMService {
   private messageListeners: Set<MessageHandler> = new Set();
-  private responseListeners: Set<NotificationResponseHandler> = new Set();
-  private handledResponseIds: Set<string> = new Set();
   private fcmToken: string | null = null;
   private isInitialized: boolean = false;
   private expoNotifications = getExpoNotifications();
@@ -237,80 +234,6 @@ class FCMService {
     this.messageListeners.add(handler);
     return () => {
       this.messageListeners.delete(handler);
-    };
-  }
-
-  /**
-   * Listen for notification taps (foreground/background/cold-start) so tapping a scheduled
-   * or instant booking push opens the booking details screen directly.
-   */
-  public onNotificationResponse(handler: NotificationResponseHandler): () => void {
-    this.responseListeners.add(handler);
-
-    const dispatchOnce = (id: string | undefined, data: Record<string, any> | undefined) => {
-      if (!data || typeof data !== 'object') return;
-      if (id) {
-        if (this.handledResponseIds.has(id)) return;
-        this.handledResponseIds.add(id);
-      }
-      handler(data);
-    };
-
-    let expoSub: any = null;
-    if (this.expoNotifications) {
-      try {
-        if (typeof this.expoNotifications.addNotificationResponseReceivedListener === 'function') {
-          expoSub = this.expoNotifications.addNotificationResponseReceivedListener((response: any) => {
-            const req = response?.notification?.request;
-            dispatchOnce(req?.identifier, req?.content?.data);
-          });
-        }
-        if (typeof this.expoNotifications.getLastNotificationResponseAsync === 'function') {
-          this.expoNotifications
-            .getLastNotificationResponseAsync()
-            .then((response: any) => {
-              const req = response?.notification?.request;
-              dispatchOnce(req?.identifier, req?.content?.data);
-            })
-            .catch(() => {});
-        }
-      } catch (err) {
-        console.warn('[FCMService] Failed to attach Expo notification tap listener:', err);
-      }
-    }
-
-    let fbUnsub: any = null;
-    if (this.firebaseMessaging) {
-      try {
-        const inst = this.firebaseMessaging();
-        if (inst && typeof inst.onNotificationOpenedApp === 'function') {
-          fbUnsub = inst.onNotificationOpenedApp((remoteMessage: any) => {
-            dispatchOnce(remoteMessage?.messageId, remoteMessage?.data);
-          });
-        }
-        if (inst && typeof inst.getInitialNotification === 'function') {
-          inst
-            .getInitialNotification()
-            .then((remoteMessage: any) => {
-              if (remoteMessage) {
-                dispatchOnce(remoteMessage?.messageId, remoteMessage?.data);
-              }
-            })
-            .catch(() => {});
-        }
-      } catch (err) {
-        console.warn('[FCMService] Failed to attach Firebase notification tap listener:', err);
-      }
-    }
-
-    return () => {
-      this.responseListeners.delete(handler);
-      if (expoSub && typeof expoSub.remove === 'function') {
-        try { expoSub.remove(); } catch {}
-      }
-      if (typeof fbUnsub === 'function') {
-        try { fbUnsub(); } catch {}
-      }
     };
   }
 

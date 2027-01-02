@@ -1,5 +1,5 @@
 import '../src/polyfills/expoGlobal';
-import React, { useEffect } from 'react';
+import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -9,8 +9,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '../src/query/queryClient';
 import { AppProvider, useApp } from '../src/state/AppContext';
 import { IncomingJobRequestModal } from '../src/components/IncomingJobRequestModal';
-import { fcmService } from '../src/services/fcmService';
-import { resolveBookingUuid, isValidUuid } from '../src/utils/uuid';
+import { resolveBookingUuid } from '../src/utils/uuid';
 import { Job } from '../src/types';
 
 // Ensure background GPS TaskManager task is registered at module scope
@@ -19,19 +18,7 @@ import '../global.css';
 
 function RootLayoutContent() {
   const router = useRouter();
-  const { jobRequests, acceptJob, rejectJob, fetchAllScheduleSlots, fetchJobRequests } = useApp();
-
-  // Navigate directly to booking details when a worker taps a push notification
-  useEffect(() => {
-    return fcmService.onNotificationResponse((data) => {
-      fetchAllScheduleSlots().catch(() => {});
-      fetchJobRequests().catch(() => {});
-      const targetId = resolveBookingUuid(data?.bookingId, data?.jobId);
-      if (targetId && isValidUuid(targetId)) {
-        router.push({ pathname: '/jobs/[id]', params: { id: targetId, bookingId: targetId } });
-      }
-    });
-  }, [router, fetchAllScheduleSlots, fetchJobRequests]);
+  const { jobRequests, acceptJob, rejectJob } = useApp();
 
   // Show modal for the most recent incoming request
   const currentLead = jobRequests.length > 0 ? jobRequests[0] : null;

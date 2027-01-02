@@ -295,14 +295,7 @@ export const AvailabilitySetupScreen: React.FC<Props> = ({ navigation, route }) 
         };
       });
 
-      const savedOk = await saveWeeklySchedule(schedulePayload);
-      if (!savedOk) {
-        Alert.alert(
-          'Save Failed',
-          'Could not save your availability schedule to the server. Please check your connection and try again.'
-        );
-        return;
-      }
+      await saveWeeklySchedule(schedulePayload);
 
       updateAvailability({
         days: selectedDays,
