@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,6 @@ import {
   Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
 import { useAppNavigation as useNavigation } from '../../navigation/useAppNavigation';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
@@ -37,21 +36,12 @@ export const JobsTabScreen: React.FC = () => {
     fetchJobRequests,
     fetchSchedules,
     fetchAllScheduleSlots,
-    slotsError,
     weeklySchedule,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<TabType>('Upcoming');
   const [selectedDate, setSelectedDate] = useState('');
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
-
-  // Refresh scheduled bookings and pending requests whenever worker focuses this tab
-  useFocusEffect(
-    useCallback(() => {
-      void fetchAllScheduleSlots();
-      void fetchJobRequests();
-    }, [])
-  );
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -107,7 +97,7 @@ export const JobsTabScreen: React.FC = () => {
         address: slot.address || 'Customer Location',
         landmark: '',
         city: '',
-        pincode: slot.servicePincode || '',
+        pincode: '',
         latitude: 0,
         longitude: 0,
         distanceKm: 0,
@@ -116,22 +106,14 @@ export const JobsTabScreen: React.FC = () => {
       scheduledTime: slot.timeWindow || '',
       scheduledAt: slot.scheduledAt,
       scheduledEndAt: slot.scheduledEndAt,
-      bookingType:
-        String(slot.bookingType || '').trim().toUpperCase() === 'INSTANT'
-          ? 'INSTANT'
-          : 'SCHEDULED',
+      bookingType: 'SCHEDULED',
       price: payout,
       totalAmount: payout,
       commission: 0,
       netPayout: payout,
       status: mappedStatus,
       instructions: slot.instructions || '',
-      paymentMode:
-        slot.paymentMethod === 'ONLINE' || slot.paymentMethod === 'PREPAID'
-          ? 'Online Pre-paid'
-          : slot.paymentMethod === 'UPI'
-            ? 'UPI at Destination'
-            : 'Cash on Delivery',
+      paymentMode: 'Cash on Delivery',
       paymentStatus: 'PENDING',
       estimatedDuration: slot.durationMinutes ? `${slot.durationMinutes} min` : '60 min',
       durationMinutes: slot.durationMinutes,
@@ -303,17 +285,6 @@ export const JobsTabScreen: React.FC = () => {
         </View>
       )}
 
-      {/* Error banner when backend schedule fetch fails */}
-      {slotsError ? (
-        <View style={styles.errorBanner}>
-          <Ionicons name="alert-circle-outline" size={18} color="#B91C1C" />
-          <Text style={styles.errorBannerText}>{slotsError}</Text>
-          <TouchableOpacity onPress={handleRefresh} style={styles.errorRetryBtn} activeOpacity={0.75}>
-            <Text style={styles.errorRetryText}>Retry</Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
-
       {/* Main Jobs List */}
       <FlatList
         data={jobsToDisplay}
@@ -434,27 +405,6 @@ const styles = StyleSheet.create({
   dateNumber: { fontSize: 11, color: colors.textSecondary, marginTop: 3 },
   shiftRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.md, paddingBottom: 10, gap: 7 },
   shiftText: { flex: 1, color: colors.textSecondary, fontSize: 12, lineHeight: 17 },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginHorizontal: spacing.lg,
-    marginTop: spacing.sm,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  errorBannerText: { flex: 1, fontSize: 12, color: '#991B1B', fontWeight: '500' },
-  errorRetryBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-    backgroundColor: '#DC2626',
-  },
-  errorRetryText: { fontSize: 12, color: '#FFFFFF', fontWeight: '700' },
   listContent: {
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,

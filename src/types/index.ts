@@ -301,21 +301,6 @@ export interface DaySchedule {
   slotDurationMins: number; // 60
 }
 
-export interface DateSlotWindow {
-  startTime: string; // "08:00"
-  endTime: string;   // "10:00"
-}
-
-export interface DateAvailabilityRecord {
-  dateAvailabilityId?: string;
-  date: string; // YYYY-MM-DD
-  serviceId?: string | null;
-  timezone: string;
-  isExplicitlyCleared: boolean;
-  slots: DateSlotWindow[];
-  updatedAt?: string;
-}
-
 export interface TimeOffItem {
   timeOffId: string;
   startDate: string; // YYYY-MM-DD
@@ -326,12 +311,10 @@ export interface TimeOffItem {
 
 export interface WorkerScheduleSlot {
   bookingId: string;
-  serviceId?: string;
   serviceName: string;
   customerName: string;
   customerPhone: string;
   address: string;
-  servicePincode?: string;
   timeWindow: string;
   status: string;
   scheduledAt: string;
@@ -339,13 +322,10 @@ export interface WorkerScheduleSlot {
   bookingType: 'INSTANT' | 'SCHEDULED' | string;
   isAvailable: boolean;
   slotDurationMins?: number;
-  durationMinutes?: number;
   confirmedDurationMinutes?: number;
   extendedDurationMinutes?: number;
   bufferDurationMinutes?: number;
-  workerBufferMinutes?: number;
   workerPayout?: number;
-  paymentMethod?: string;
   bookingUuid?: string;
 }
 
