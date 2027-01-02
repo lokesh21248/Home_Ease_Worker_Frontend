@@ -2,7 +2,7 @@ import axios from 'axios';
 import apiClient, { isJwtToken } from './client';
 import { API_ENDPOINTS, BASE_API_URL, BASE_TRACKING_URL } from './endpoints';
 import { resolveBookingUuid, isValidUuid } from '../utils/uuid';
-import { DaySchedule, TimeOffItem, WorkerScheduleSlot, WorkerTodaySchedule } from '../types';
+import { DateAvailabilityRecord, DateSlotWindow, DaySchedule, TimeOffItem, WorkerScheduleSlot, WorkerTodaySchedule } from '../types';
 import { parseEligibility, type WorkerEligibility } from '../services/workerEligibility';
 
 export interface VerifyOtpResponse {
@@ -1513,6 +1513,51 @@ class WorkerApiService {
     const response = await apiClient.post(
       API_ENDPOINTS.WORKER.AVAILABILITY,
       { schedule, userId: activeUserId },
+      {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      }
+    );
+    return (response.data as any)?.data ?? response.data;
+  }
+
+  public async getDateAvailability(startDate?: string, endDate?: string): Promise<DateAvailabilityRecord[]> {
+    if (!apiClient.hasSignedSession()) {
+      return [];
+    }
+    const activeUserId = this.getRequiredUserId('load per-date availability');
+    const params: Record<string, string> = { userId: activeUserId };
+    if (startDate) params.startDate = startDate;
+    if (endDate) params.endDate = endDate;
+    try {
+      const response = await apiClient.get<any>(API_ENDPOINTS.WORKER.AVAILABILITY_DATES, {
+        headers: { 'X-User-Id': activeUserId },
+        params,
+      });
+      const data = (response.data as any)?.data ?? response.data;
+      return Array.isArray(data) ? data : [];
+    } catch (err: any) {
+      const status = err?.status ?? err?.response?.status;
+      if (status === 404) return [];
+      throw err;
+    }
+  }
+
+  public async saveDateAvailability(
+    date: string,
+    slots: DateSlotWindow[],
+    serviceId?: string | null,
+    timezone = 'Asia/Kolkata'
+  ): Promise<DateAvailabilityRecord> {
+    const activeUserId = this.getRequiredUserId('save per-date availability');
+    const response = await apiClient.put<any>(
+      API_ENDPOINTS.WORKER.AVAILABILITY_DATE_DETAIL(date),
+      {
+        date,
+        serviceId: serviceId || null,
+        timezone,
+        slots,
+      },
       {
         headers: { 'X-User-Id': activeUserId },
         params: { userId: activeUserId },

@@ -301,6 +301,21 @@ export interface DaySchedule {
   slotDurationMins: number; // 60
 }
 
+export interface DateSlotWindow {
+  startTime: string; // "08:00"
+  endTime: string;   // "10:00"
+}
+
+export interface DateAvailabilityRecord {
+  dateAvailabilityId?: string;
+  date: string; // YYYY-MM-DD
+  serviceId?: string | null;
+  timezone: string;
+  isExplicitlyCleared: boolean;
+  slots: DateSlotWindow[];
+  updatedAt?: string;
+}
+
 export interface TimeOffItem {
   timeOffId: string;
   startDate: string; // YYYY-MM-DD
