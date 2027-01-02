@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAppNavigation as useNavigation } from '../../navigation/useAppNavigation';
+import { useFocusEffect } from 'expo-router';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../navigation/types';
 import { colors } from '../../theme/colors';
@@ -82,6 +83,13 @@ export const SlotsScreen: React.FC = () => {
   useEffect(() => {
     loadData();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void fetchAllScheduleSlots?.();
+      void fetchAvailabilityData?.();
+    }, [])
+  );
 
   const handleRefresh = async () => {
     setRefreshing(true);
