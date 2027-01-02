@@ -38,68 +38,6 @@ import {
 
 type FilterType = 'all' | 'today' | 'tomorrow' | 'upcoming' | 'completed' | 'cancelled';
 
-type SlotPeriod = 'Morning' | 'Afternoon' | 'Evening';
-
-interface DateSlotOption {
-  id: string;
-  label: string;
-  start: string;
-  end: string;
-  period: SlotPeriod;
-}
-
-const DATE_SLOT_OPTIONS: DateSlotOption[] = [
-  { id: '06-08', label: '6 AM – 8 AM', start: '06:00', end: '08:00', period: 'Morning' },
-  { id: '08-10', label: '8 AM – 10 AM', start: '08:00', end: '10:00', period: 'Morning' },
-  { id: '10-12', label: '10 AM – 12 PM', start: '10:00', end: '12:00', period: 'Morning' },
-  { id: '12-14', label: '12 PM – 2 PM', start: '12:00', end: '14:00', period: 'Afternoon' },
-  { id: '14-16', label: '2 PM – 4 PM', start: '14:00', end: '16:00', period: 'Afternoon' },
-  { id: '16-17', label: '4 PM – 5 PM', start: '16:00', end: '17:00', period: 'Afternoon' },
-  { id: '17-19', label: '5 PM – 7 PM', start: '17:00', end: '19:00', period: 'Evening' },
-  { id: '19-21', label: '7 PM – 9 PM', start: '19:00', end: '21:00', period: 'Evening' },
-  { id: '21-22', label: '9 PM – 10 PM', start: '21:00', end: '22:00', period: 'Evening' },
-];
-
-const SLOT_PERIODS: SlotPeriod[] = ['Morning', 'Afternoon', 'Evening'];
-
-function normalizeHhmm(raw?: string): string {
-  if (!raw) return '';
-  const m = /(\d{1,2}):(\d{2})/.exec(raw.trim());
-  if (!m) return '';
-  return `${m[1].padStart(2, '0')}:${m[2]}`;
-}
-
-function isoDayOfWeekFromKey(dateKey: string): number {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-  const jsDay = dt.getUTCDay();
-  return jsDay === 0 ? 7 : jsDay;
-}
-
-function isBookingInDateSlot(booking: WorkerScheduleSlot, option: DateSlotOption): boolean {
-  if (String(booking.status || '').toUpperCase() === 'CANCELLED') return false;
-  let hhmm = '';
-  if (booking.scheduledAt && booking.scheduledAt.includes('T')) {
-    const ms = Date.parse(booking.scheduledAt);
-    if (Number.isFinite(ms)) {
-      const ist = new Date(ms + 5.5 * 60 * 60 * 1000);
-      hhmm = `${String(ist.getUTCHours()).padStart(2, '0')}:${String(ist.getUTCMinutes()).padStart(2, '0')}`;
-    }
-  }
-  if (!hhmm && booking.timeWindow) {
-    const startPart = booking.timeWindow.split(/[\-–]/)[0].trim();
-    const m = /(\d{1,2}):(\d{2})\s*(AM|PM)?/i.exec(startPart);
-    if (m) {
-      let hrs = parseInt(m[1], 10);
-      const mod = m[3]?.toUpperCase();
-      if (mod === 'PM' && hrs < 12) hrs += 12;
-      if (mod === 'AM' && hrs === 12) hrs = 0;
-      hhmm = `${String(hrs).padStart(2, '0')}:${m[2]}`;
-    }
-  }
-  return Boolean(hhmm) && hhmm >= option.start && hhmm < option.end;
-}
-
 export const SlotsScreen: React.FC = () => {
   const navigation = useNavigation();
 
@@ -111,8 +49,6 @@ export const SlotsScreen: React.FC = () => {
     slotsError,
     updateSlotStatus,
     weeklySchedule,
-    dateAvailability,
-    saveDateAvailability,
     timeOffList,
     addWorkerTimeOff,
     deleteWorkerTimeOff,
@@ -123,8 +59,6 @@ export const SlotsScreen: React.FC = () => {
   const [loading, setLoading] = useState(true);
   // Dates are India calendar days (IST), never the phone's own time zone and never a UTC date.
   const [selectedDate, setSelectedDate] = useState<string>(todayIstKey());
-  const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([]);
-  const [savingSlots, setSavingSlots] = useState(false);
 
   // Time-off Modal State
   const [isTimeOffModalOpen, setIsTimeOffModalOpen] = useState(false);
@@ -148,119 +82,6 @@ export const SlotsScreen: React.FC = () => {
   useEffect(() => {
     loadData();
   }, []);
-
-  const selectedDow = useMemo(() => isoDayOfWeekFromKey(selectedDate), [selectedDate]);
-
-  useEffect(() => {
-    const perDate = dateAvailability?.[selectedDate];
-    if (perDate) {
-      if (perDate.isExplicitlyCleared || !Array.isArray(perDate.slots) || perDate.slots.length === 0) {
-        setSelectedSlotIds([]);
-        return;
-      }
-      const matching = DATE_SLOT_OPTIONS.filter((opt) =>
-        perDate.slots.some((s) => {
-          const st = normalizeHhmm(s.startTime);
-          const en = normalizeHhmm(s.endTime);
-          return Boolean(st && en) && opt.start >= st && opt.end <= en;
-        })
-      ).map((o) => o.id);
-      setSelectedSlotIds(matching);
-      return;
-    }
-
-    const dayEntry = (weeklySchedule || []).find((d) => Number(d.dayOfWeek) === selectedDow);
-    if (!dayEntry || !dayEntry.isAvailable) {
-      setSelectedSlotIds([]);
-      return;
-    }
-    const start = normalizeHhmm(dayEntry.startTime) || '08:00';
-    const end = normalizeHhmm(dayEntry.endTime) || '20:00';
-    const brkStart = normalizeHhmm(dayEntry.breakStartTime);
-    const brkEnd = normalizeHhmm(dayEntry.breakEndTime);
-    const matching = DATE_SLOT_OPTIONS.filter((opt) => {
-      if (opt.start < start || opt.end > end) return false;
-      if (brkStart && brkEnd && opt.start < brkEnd && opt.end > brkStart) return false;
-      return true;
-    }).map((o) => o.id);
-    setSelectedSlotIds(matching);
-  }, [selectedDate, selectedDow, dateAvailability, weeklySchedule]);
-
-  const bookingsOnSelectedDate = useMemo(() => {
-    const list = Array.isArray(allScheduleSlots) ? allScheduleSlots : [];
-    return list.filter(
-      (slot) => Boolean(slot.bookingId) && scheduledDateKey(slot.scheduledAt) === selectedDate
-    );
-  }, [allScheduleSlots, selectedDate]);
-
-  const toggleDateSlot = (id: string) => {
-    const opt = DATE_SLOT_OPTIONS.find((o) => o.id === id);
-    if (opt && selectedSlotIds.includes(id) && bookingsOnSelectedDate.some((b) => isBookingInDateSlot(b, opt))) {
-      Alert.alert(
-        'Slot Locked',
-        `${opt.label} already has a confirmed booking on ${selectedDate} and cannot be removed.`
-      );
-      return;
-    }
-    setSelectedSlotIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
-
-  const handleSelectAllDateSlots = () => {
-    setSelectedSlotIds(DATE_SLOT_OPTIONS.map((o) => o.id));
-  };
-
-  const handleClearDateSlots = () => {
-    const lockedIds = DATE_SLOT_OPTIONS.filter((opt) =>
-      bookingsOnSelectedDate.some((b) => isBookingInDateSlot(b, opt))
-    ).map((o) => o.id);
-    setSelectedSlotIds(lockedIds);
-    if (lockedIds.length > 0) {
-      Alert.alert(
-        'Booked Slots Preserved',
-        'Time slots with confirmed bookings on this date remain locked.'
-      );
-    }
-  };
-
-  const handleSaveDateSlots = async () => {
-    const missingBooked = DATE_SLOT_OPTIONS.find(
-      (opt) =>
-        bookingsOnSelectedDate.some((b) => isBookingInDateSlot(b, opt)) &&
-        !selectedSlotIds.includes(opt.id)
-    );
-    if (missingBooked) {
-      Alert.alert(
-        'Schedule Conflict',
-        `${missingBooked.label} has a confirmed booking on ${selectedDate} and cannot be removed.`
-      );
-      return;
-    }
-    const chosen = DATE_SLOT_OPTIONS.filter((o) => selectedSlotIds.includes(o.id))
-      .sort((a, b) => a.start.localeCompare(b.start))
-      .map((o) => ({ startTime: o.start, endTime: o.end }));
-
-    setSavingSlots(true);
-    try {
-      const ok = await saveDateAvailability(selectedDate, chosen, null);
-      if (ok) {
-        Alert.alert(
-          'Schedule Saved',
-          chosen.length > 0
-            ? `${selectedDate} availability saved (${chosen.length} slot${chosen.length === 1 ? '' : 's'}).`
-            : `${selectedDate} cleared — no bookings will be scheduled on this date.`
-        );
-      } else {
-        Alert.alert(
-          'Save Failed',
-          'Could not save your schedule to HomeEase servers. Please check your connection and try again.'
-        );
-      }
-    } finally {
-      setSavingSlots(false);
-    }
-  };
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -419,78 +240,6 @@ export const SlotsScreen: React.FC = () => {
           </View>
         </PremiumCard>
 
-        {/* Per-Date Morning / Afternoon / Evening Availability Slots */}
-        <PremiumCard style={styles.dateSlotsCard}>
-          <View style={styles.dateSlotsHeader}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.dateSlotsTitle}>Availability Slots ({selectedDate})</Text>
-              <Text style={styles.dateSlotsSub}>
-                Select Morning, Afternoon & Evening windows for this date
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.dateSlotsQuickRow}>
-            <TouchableOpacity
-              activeOpacity={0.75}
-              style={styles.quickActionPill}
-              onPress={handleSelectAllDateSlots}
-            >
-              <Text style={styles.quickActionText}>Select All Slots</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.75}
-              style={[styles.quickActionPill, styles.quickActionClear]}
-              onPress={handleClearDateSlots}
-            >
-              <Text style={styles.quickActionClearText}>Clear Selection</Text>
-            </TouchableOpacity>
-          </View>
-
-          {SLOT_PERIODS.map((period) => (
-            <View key={period} style={styles.periodGroup}>
-              <Text style={styles.periodTitle}>{period}</Text>
-              <View style={styles.periodChipsRow}>
-                {DATE_SLOT_OPTIONS.filter((o) => o.period === period).map((opt) => {
-                  const active = selectedSlotIds.includes(opt.id);
-                  const booked = bookingsOnSelectedDate.some((b) => isBookingInDateSlot(b, opt));
-                  return (
-                    <TouchableOpacity
-                      key={opt.id}
-                      activeOpacity={0.8}
-                      onPress={() => toggleDateSlot(opt.id)}
-                      style={[
-                        styles.dateSlotChip,
-                        active && styles.dateSlotChipActive,
-                        booked && styles.dateSlotChipLocked,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.dateSlotChipText,
-                          active && styles.dateSlotChipTextActive,
-                        ]}
-                      >
-                        {opt.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-          ))}
-
-          <PrimaryButton
-            title={savingSlots ? 'Saving Schedule...' : 'Save Schedule'}
-            onPress={() => {
-              void handleSaveDateSlots();
-            }}
-            loading={savingSlots}
-            disabled={savingSlots}
-            style={{ marginTop: spacing.sm }}
-          />
-        </PremiumCard>
-
         {/* Filter Chips */}
         <View style={styles.filtersRow}>
           {(['all', 'today', 'tomorrow', 'upcoming', 'completed', 'cancelled'] as const).map((tab) => {
@@ -573,7 +322,7 @@ export const SlotsScreen: React.FC = () => {
                   customerName={slot.customerName}
                   customerPhone={slot.customerPhone}
                   scheduledTime={windowSummary}
-                  scheduledDate={scheduledDateKey(slot.scheduledAt) || selectedDate}
+                  scheduledDate={slot.scheduledAt?.split('T')[0]}
                   durationMins={slotDur > 0 ? slotDur : undefined}
                   locality={slot.address || 'Customer Location'}
                   status={slot.status || 'CONFIRMED'}
@@ -957,89 +706,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.md,
     marginTop: spacing.lg,
-  },
-  dateSlotsCard: {
-    marginBottom: spacing.md,
-    padding: spacing.md,
-  },
-  dateSlotsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: spacing.sm,
-  },
-  dateSlotsTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  dateSlotsSub: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  dateSlotsQuickRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginBottom: spacing.sm,
-  },
-  quickActionPill: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.primarySoft,
-    borderWidth: 1,
-    borderColor: colors.primary,
-  },
-  quickActionText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.primary,
-  },
-  quickActionClear: {
-    backgroundColor: '#F8FAFC',
-    borderColor: colors.border,
-  },
-  quickActionClearText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  periodGroup: {
-    marginBottom: spacing.sm,
-  },
-  periodTitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    marginBottom: 6,
-  },
-  periodChipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.xs,
-  },
-  dateSlotChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: '#FFFFFF',
-  },
-  dateSlotChipActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primary,
-  },
-  dateSlotChipLocked: {
-    borderColor: '#0F766E',
-  },
-  dateSlotChipText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textPrimary,
-  },
-  dateSlotChipTextActive: {
-    color: '#FFFFFF',
   },
 });
 
