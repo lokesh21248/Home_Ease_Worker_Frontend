@@ -830,7 +830,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (restoredJob) {
           setActiveJob(restoredJob);
           await storageService.saveActiveJob(restoredJob);
-          if (restoredJob.status === 'travelling' && restoredJob.bookingType !== 'SCHEDULED') {
+          if (restoredJob.status === 'travelling' && restoredJob.bookingType === 'INSTANT') {
             const bId = resolveBookingUuid(restoredJob.bookingId, restoredJob.id);
             const custLat = (restoredJob as any)?.customerLat ?? restoredJob.location?.latitude;
             const custLng = (restoredJob as any)?.customerLng ?? restoredJob.location?.longitude;
@@ -839,7 +839,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const customerLoc = Number.isFinite(lat) && Number.isFinite(lng)
               ? { latitude: lat, longitude: lng }
               : undefined;
-            void workerTrackingLifecycle.startTravelTracking(bId, undefined, undefined, customerLoc);
+            void workerTrackingLifecycle.startTravelTracking(bId, undefined, undefined, customerLoc, restoredJob.bookingType);
           }
         } else {
           setActiveJob(null);
@@ -1925,7 +1925,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? { lat, lng }
         : undefined;
       try {
-        const gps = await workerTrackingLifecycle.startTravelTracking(bId, undefined, undefined, customerLoc);
+        const gps = await workerTrackingLifecycle.startTravelTracking(bId, undefined, undefined, customerLoc, activeJob.bookingType);
         if (gps.state === 'PERMISSION_DENIED' || gps.state === 'GPS_DISABLED' || gps.state === 'AUTH_REQUIRED') {
           setActiveBannerAlert(gps.message || 'GPS sharing is not active. Open Live Navigation to fix location access.');
         }

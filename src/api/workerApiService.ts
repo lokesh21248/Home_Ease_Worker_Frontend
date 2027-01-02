@@ -959,6 +959,29 @@ class WorkerApiService {
   }
 
   /**
+   * Cancel an assigned booking (mandatory reason for scheduled bookings):
+   * POST /bookings/{id}/cancel
+   */
+  public async cancelBooking(bookingId: string, reason: string): Promise<any> {
+    const resolvedBookingId = resolveBookingUuid(bookingId);
+    const trimmedReason = String(reason || '').trim();
+    if (!trimmedReason) {
+      throw new Error('Please provide a cancellation reason.');
+    }
+    const activeUserId = this.getRequiredUserId('cancel booking');
+    const url = API_ENDPOINTS.BOOKINGS.CANCEL(resolvedBookingId);
+    const response = await apiClient.post<any>(
+      url,
+      { reason: trimmedReason },
+      {
+        headers: { 'X-User-Id': activeUserId },
+        params: { userId: activeUserId },
+      }
+    );
+    return (response.data as any)?.data ?? response.data;
+  }
+
+  /**
    * 4.1.1 Upload Job Completion Photo Proof: POST /upload/job-proof/{bookingId}
    */
   public async uploadJobProof(

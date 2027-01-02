@@ -217,10 +217,25 @@ class WorkerTrackingLifecycleManager {
     bookingId: string,
     onLocationUpdate?: (loc: WorkerLocationFrame) => void,
     _legacyOnDistance?: unknown,
-    destination?: Destination
+    destination?: Destination,
+    bookingType?: 'INSTANT' | 'SCHEDULED' | string | null
   ): Promise<TrackingStatus> {
     if (!bookingId) {
       return this.status;
+    }
+    if (bookingType !== undefined) {
+      const normalizedType = String(bookingType || '').trim().toUpperCase();
+      if (normalizedType !== 'INSTANT') {
+        console.info(
+          `[TrackingLifecycleManager] Refused live GPS tracking for non-instant booking ${bookingId} (bookingType=${normalizedType || 'UNKNOWN'}).`
+        );
+        return {
+          ...this.status,
+          state: 'IDLE',
+          bookingId: null,
+          message: 'Live GPS tracking is disabled for scheduled bookings.',
+        };
+      }
     }
     const lat = destination?.lat ?? destination?.latitude;
     const lng = destination?.lng ?? destination?.longitude;

@@ -46,6 +46,7 @@ export const API_ENDPOINTS = {
     ACCEPT: (bookingId: string) => `/workers/bookings/${bookingId}/accept`,
     STREAM_ACCEPT: (bookingId: string) => `/workers/stream/bookings/${bookingId}/accept`,
     REJECT: (bookingId: string) => `/workers/bookings/${bookingId}/reject`,
+    CANCEL: (bookingId: string) => `/bookings/${bookingId}/cancel`,
     ON_THE_WAY: (bookingId: string) => `/workers/bookings/${bookingId}/on-the-way`,
     ARRIVE: (bookingId: string) => `/workers/bookings/${bookingId}/arrive`,
     VERIFY_PIN: (bookingId: string) => `/workers/bookings/${bookingId}/verify-pin`,

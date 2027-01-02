@@ -149,7 +149,7 @@ export const JobsTabScreen: React.FC = () => {
   const upcoming = allJobs.filter(j => isScheduled(j) && j.status !== 'completed' && j.status !== 'cancelled');
   const instant = allJobs.filter(j => !isScheduled(j) && j.status !== 'completed' && j.status !== 'cancelled');
   const tabs: { key: TabType; label: string; count: number }[] = [
-    { key: 'Upcoming', label: 'Upcoming', count: upcoming.length },
+    { key: 'Upcoming', label: 'Scheduled', count: upcoming.length },
     { key: 'Instant', label: 'Instant', count: instant.length },
     { key: 'Completed', label: 'Completed', count: completedJobs.length },
     { key: 'All', label: 'All', count: allJobs.length },

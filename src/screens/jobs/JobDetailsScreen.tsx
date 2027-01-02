@@ -7,6 +7,8 @@ import {
   Image,
   TouchableOpacity,
   Alert,
+  Modal,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -31,11 +33,88 @@ import {
 
 type Props = NativeStackScreenProps<RootStackParamList, 'JobDetails'>;
 
+const SCHEDULED_CANCEL_REASONS = [
+  'Personal or family emergency',
+  'Vehicle breakdown / unable to commute',
+  'Health issue',
+  'Schedule conflict with another job',
+];
+
 export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
   const { job } = route.params;
-  const { acceptJob, rejectJob } = useApp();
+  const { acceptJob, rejectJob, fetchAllScheduleSlots } = useApp();
   const [liveBooking, setLiveBooking] = useState<any>(null);
   const [isAccepting, setIsAccepting] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [cancelModalVisible, setCancelModalVisible] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+
+  const backendStatus = String(liveBooking?.status || '').toUpperCase();
+  const isScheduled = job.bookingType === 'SCHEDULED';
+  const canAcceptScheduled =
+    isScheduled && (backendStatus === 'CONFIRMED' || (!backendStatus && job.status === 'requested'));
+  const canCancelScheduled =
+    isScheduled &&
+    backendStatus !== 'IN_PROGRESS' &&
+    backendStatus !== 'COMPLETED' &&
+    backendStatus !== 'CANCELLED' &&
+    job.status !== 'completed' &&
+    job.status !== 'cancelled' &&
+    job.status !== 'started';
+
+  const handleAcceptScheduled = async () => {
+    if (isAccepting) return;
+    setIsAccepting(true);
+    const bookingId = resolveBookingUuid(job.bookingId, job.id);
+    try {
+      const resp = await workerApiService.acceptBooking(bookingId);
+      setLiveBooking((prev: any) => ({ ...(prev || {}), ...(resp || {}), status: resp?.status || 'ACCEPTED' }));
+      await fetchAllScheduleSlots();
+      Alert.alert(
+        'Scheduled Job Accepted',
+        'You have confirmed this scheduled booking. The customer has been notified.'
+      );
+    } catch (err: any) {
+      Alert.alert(
+        'Could not accept scheduled job',
+        err?.response?.data?.message || err?.message || 'Unable to accept this scheduled booking.'
+      );
+    } finally {
+      setIsAccepting(false);
+    }
+  };
+
+  const handleConfirmScheduledCancel = async () => {
+    const trimmed = cancelReason.trim();
+    if (!trimmed) {
+      Alert.alert('Reason Required', 'Please select or enter a cancellation reason.');
+      return;
+    }
+    if (isCancelling) return;
+    setIsCancelling(true);
+    const bookingId = resolveBookingUuid(job.bookingId, job.id);
+    try {
+      const resp = await workerApiService.cancelBooking(bookingId, trimmed);
+      setCancelModalVisible(false);
+      setCancelReason('');
+      await fetchAllScheduleSlots();
+      const reassigned = resp?.status && String(resp.status).toUpperCase() !== 'CANCELLED';
+      Alert.alert(
+        reassigned ? 'Booking Reassigned' : 'Scheduled Job Cancelled',
+        reassigned
+          ? 'Your cancellation was recorded and the booking was reassigned to another available partner.'
+          : 'This scheduled booking has been cancelled and the customer has been notified.'
+      );
+      safeGoBack(navigation, 'MainTabs', { screen: 'JobsTab' });
+    } catch (err: any) {
+      Alert.alert(
+        'Cancellation Failed',
+        err?.response?.data?.message || err?.message || 'Could not cancel this scheduled booking.'
+      );
+    } finally {
+      setIsCancelling(false);
+    }
+  };
 
   useEffect(() => {
     const bookingUuid = resolveBookingUuid(job.bookingId, job.id);
@@ -353,14 +432,38 @@ export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
 
       {/* Action Footer */}
       <View style={styles.footer}>
-        {job.bookingType === 'SCHEDULED' ? (
-          <SecondaryButton
-            title="Back to Scheduled Bookings"
-            size="lg"
-            fullWidth
-            onPress={() => safeGoBack(navigation, 'MainTabs', { screen: 'JobsTab' })}
-            icon={<Ionicons name="calendar-outline" size={18} color={colors.primary} />}
-          />
+        {isScheduled ? (
+          <View style={styles.btnRow}>
+            {canCancelScheduled ? (
+              <SecondaryButton
+                title="Cancel Job"
+                size="lg"
+                disabled={isAccepting || isCancelling}
+                onPress={() => setCancelModalVisible(true)}
+                style={styles.rejectBtn}
+                textStyle={{ color: colors.danger }}
+              />
+            ) : null}
+            {canAcceptScheduled ? (
+              <PrimaryButton
+                title={isAccepting ? 'Accepting...' : 'Accept Scheduled Job'}
+                size="lg"
+                loading={isAccepting}
+                disabled={isAccepting || isCancelling}
+                onPress={handleAcceptScheduled}
+                style={styles.acceptBtn}
+                icon={<Ionicons name="checkmark-circle-outline" size={18} color="#FFFFFF" />}
+              />
+            ) : (
+              <SecondaryButton
+                title="Back to Scheduled Bookings"
+                size="lg"
+                onPress={() => safeGoBack(navigation, 'MainTabs', { screen: 'JobsTab' })}
+                style={styles.acceptBtn}
+                icon={<Ionicons name="calendar-outline" size={18} color={colors.primary} />}
+              />
+            )}
+          </View>
         ) : job.status === 'requested' ? (
           <View style={styles.btnRow}>
             <SecondaryButton
@@ -392,6 +495,74 @@ export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
           />
         )}
       </View>
+
+      {/* Mandatory Cancellation Reason Modal for Scheduled Jobs */}
+      <Modal
+        visible={cancelModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!isCancelling) setCancelModalVisible(false);
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Cancel Scheduled Job</Text>
+            <Text style={styles.modalSubtitle}>
+              A cancellation reason is required. If another eligible partner is free, the booking will be reassigned automatically.
+            </Text>
+
+            {SCHEDULED_CANCEL_REASONS.map((preset) => {
+              const selected = cancelReason === preset;
+              return (
+                <TouchableOpacity
+                  key={preset}
+                  style={[styles.reasonChip, selected && styles.reasonChipSelected]}
+                  onPress={() => setCancelReason(preset)}
+                  activeOpacity={0.75}
+                >
+                  <Ionicons
+                    name={selected ? 'radio-button-on' : 'radio-button-off'}
+                    size={18}
+                    color={selected ? colors.primary : colors.textMuted}
+                  />
+                  <Text style={[styles.reasonChipText, selected && styles.reasonChipTextSelected]}>
+                    {preset}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            <TextInput
+              style={styles.reasonInput}
+              placeholder="Or enter a specific reason..."
+              placeholderTextColor={colors.textMuted}
+              value={cancelReason}
+              onChangeText={setCancelReason}
+              multiline
+              maxLength={240}
+            />
+
+            <View style={styles.btnRow}>
+              <SecondaryButton
+                title="Keep Job"
+                size="md"
+                disabled={isCancelling}
+                onPress={() => setCancelModalVisible(false)}
+                style={{ flex: 1 }}
+              />
+              <PrimaryButton
+                title={isCancelling ? 'Cancelling...' : 'Confirm Cancel'}
+                size="md"
+                loading={isCancelling}
+                disabled={isCancelling || !cancelReason.trim()}
+                onPress={handleConfirmScheduledCancel}
+                style={{ flex: 1.3, backgroundColor: colors.danger }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -684,6 +855,64 @@ const styles = StyleSheet.create({
   },
   acceptBtn: {
     flex: 2,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    padding: spacing.lg,
+  },
+  modalCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: borderRadius.xl,
+    padding: spacing.lg,
+    gap: spacing.sm,
+    ...shadows.lg,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  modalSubtitle: {
+    fontSize: 13,
+    color: colors.textSecondary,
+    lineHeight: 18,
+    marginBottom: spacing.xs,
+  },
+  reasonChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingVertical: 10,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  reasonChipSelected: {
+    borderColor: colors.primary,
+    backgroundColor: '#EFF6FF',
+  },
+  reasonChipText: {
+    fontSize: 13,
+    color: colors.textPrimary,
+    flex: 1,
+  },
+  reasonChipTextSelected: {
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  reasonInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.md,
+    padding: spacing.sm + 2,
+    minHeight: 68,
+    textAlignVertical: 'top',
+    fontSize: 13,
+    color: colors.textPrimary,
+    marginVertical: spacing.xs,
   },
 });
 
