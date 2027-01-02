@@ -496,6 +496,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           title: msg.notification.title,
           body: msg.notification.body,
           type: 'job',
+          jobId: msg.data?.bookingId || msg.data?.jobId,
         });
       }
       if (apiClient.hasSignedSession()) {
@@ -1482,15 +1483,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
   const fetchAllScheduleSlots = async () => {
     try {
-      const today = await workerApiService.getTodaySchedule();
-      const upcoming = await workerApiService.getUpcomingSchedule();
+      const [todayRes, upcomingRes] = await Promise.allSettled([
+        workerApiService.getTodaySchedule(),
+        workerApiService.getUpcomingSchedule(),
+      ]);
 
-      const slots: WorkerScheduleSlot[] = [];
-      if (Array.isArray(today?.schedule)) {
-        slots.push(...today.schedule);
+      const today = todayRes.status === 'fulfilled' ? todayRes.value : null;
+      const upcoming = upcomingRes.status === 'fulfilled' ? upcomingRes.value : null;
+
+      if (!today && !upcoming) {
+        const firstErr: any = todayRes.status === 'rejected' ? todayRes.reason : (upcomingRes as PromiseRejectedResult).reason;
+        throw firstErr || new Error('Failed to load schedule');
       }
-      if (Array.isArray(upcoming)) {
-        slots.push(...upcoming);
+
+      const seen = new Set<string>();
+      const slots: WorkerScheduleSlot[] = [];
+      for (const s of [
+        ...(Array.isArray(today?.schedule) ? today.schedule : []),
+        ...(Array.isArray(upcoming) ? upcoming : []),
+      ]) {
+        if (!s) continue;
+        const key = s.bookingId ? String(s.bookingId) : `${s.scheduledAt || ''}:${s.timeWindow || ''}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        slots.push(s);
       }
 
       // Sort by scheduled time
@@ -1501,9 +1517,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
       setAllScheduleSlots(slots);
-      setTodaySchedule(today);
-      setUpcomingSchedule(upcoming);
-      setSlotsError(null);
+      if (today) setTodaySchedule(today);
+      if (upcoming) setUpcomingSchedule(upcoming);
+      setSlotsError(
+        todayRes.status === 'rejected' || upcomingRes.status === 'rejected'
+          ? 'Some scheduled bookings could not be refreshed. Pull down to retry.'
+          : null
+      );
     } catch (err) {
       console.warn('[AppContext] fetchAllScheduleSlots error:', err);
       // An empty list now always means "nothing scheduled"; a failure is reported separately.
