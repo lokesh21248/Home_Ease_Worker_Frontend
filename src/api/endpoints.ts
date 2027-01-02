@@ -35,8 +35,6 @@ export const API_ENDPOINTS = {
     SUB_SERVICES: (serviceId: string) => `/services/${serviceId}/sub-services`,
     BANK_DETAILS: '/workers/bank-details',
     AVAILABILITY: '/workers/availability',
-    AVAILABILITY_DATES: '/workers/availability/dates',
-    AVAILABILITY_DATE_DETAIL: (date: string) => `/workers/availability/dates/${date}`,
     TIME_OFF: '/workers/time-off',
     TIME_OFF_DETAIL: (id: string) => `/workers/time-off/${id}`,
     SCHEDULE_TODAY: '/workers/schedule/today',

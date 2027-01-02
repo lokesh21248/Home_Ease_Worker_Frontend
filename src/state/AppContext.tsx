@@ -9,8 +9,6 @@ import {
   BankDetails,
   AppSettings,
   NotificationItem,
-  DateAvailabilityRecord,
-  DateSlotWindow,
   DaySchedule,
   TimeOffItem,
   WorkerScheduleSlot,
@@ -70,7 +68,6 @@ interface AppContextType {
   eligibility: WorkerEligibility | null;
   refreshEligibility: () => Promise<void>;
   weeklySchedule: DaySchedule[];
-  dateAvailability: Record<string, DateAvailabilityRecord>;
   /** Set when the last refresh of working hours / blocked dates FAILED (as opposed to nothing being configured). */
   availabilityError: string | null;
   /** Set when the last refresh of bookings and slots FAILED (as opposed to nothing being scheduled). */
@@ -81,7 +78,6 @@ interface AppContextType {
   allScheduleSlots: WorkerScheduleSlot[];
   fetchAvailabilityData: () => Promise<void>;
   saveWeeklySchedule: (schedule: DaySchedule[]) => Promise<boolean>;
-  saveDateAvailability: (date: string, slots: DateSlotWindow[], serviceId?: string | null) => Promise<boolean>;
   addWorkerTimeOff: (startDate: string, endDate: string, reason?: string) => Promise<boolean>;
   deleteWorkerTimeOff: (id: string) => Promise<boolean>;
   fetchSchedules: () => Promise<void>;
@@ -470,7 +466,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Availability & Scheduling State
   const [weeklySchedule, setWeeklySchedule] = useState<DaySchedule[]>([]);
-  const [dateAvailability, setDateAvailability] = useState<Record<string, DateAvailabilityRecord>>({});
   const [timeOffList, setTimeOffList] = useState<TimeOffItem[]>([]);
   // null = loaded fine (an empty list then genuinely means "nothing configured/scheduled"); a string = the request FAILED.
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
@@ -1385,34 +1380,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
    */
   const fetchAvailabilityData = async () => {
     try {
-      const [schedule, timeOff, perDate] = await Promise.all([
+      const [schedule, timeOff] = await Promise.all([
         workerApiService.getWeeklyAvailability(),
         workerApiService.getTimeOff(),
-        workerApiService.getDateAvailability().catch(() => [] as DateAvailabilityRecord[]),
       ]);
       setAvailabilityError(null);
-      if (Array.isArray(perDate)) {
-        const nextMap: Record<string, DateAvailabilityRecord> = {};
-        for (const entry of perDate) {
-          if (entry?.date) nextMap[entry.date] = entry;
-        }
-        setDateAvailability(nextMap);
-      }
       if (Array.isArray(schedule)) {
         // An empty answer is a real answer (nothing configured): it replaces whatever was shown before.
         setWeeklySchedule(schedule);
       }
       if (Array.isArray(schedule) && schedule.length > 0) {
-        const activeRows = schedule.filter((d) => d.isAvailable);
-        const activeDays = activeRows.map((d) => (d.dayName || '').substring(0, 3)).filter(Boolean);
-        const firstActive = activeRows[0] || schedule[0];
+        setWeeklySchedule(schedule);
+        const activeDays = schedule
+          .filter((d) => d.isAvailable)
+          .map((d) => d.dayName.substring(0, 3));
         setWorker((prev) => ({
           ...prev,
           availability: {
             ...prev.availability,
             days: activeDays,
-            startHour: firstActive?.startTime || prev.availability.startHour,
-            endHour: firstActive?.endTime || prev.availability.endHour,
+            startHour: schedule[0]?.startTime || prev.availability.startHour,
+            endHour: schedule[0]?.endTime || prev.availability.endHour,
           },
         }));
       }
@@ -1433,48 +1421,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       await workerApiService.saveWeeklyAvailability(schedule);
       setWeeklySchedule(schedule);
-      const activeRows = schedule.filter((d) => d.isAvailable);
-      const activeDays = activeRows.map((d) => (d.dayName || '').substring(0, 3)).filter(Boolean);
-      const firstActive = activeRows[0] || schedule[0];
+      const activeDays = schedule
+        .filter((d) => d.isAvailable)
+        .map((d) => d.dayName.substring(0, 3));
       setWorker((prev) => ({
         ...prev,
         availability: {
           ...prev.availability,
           days: activeDays,
-          startHour: firstActive?.startTime || prev.availability.startHour,
-          endHour: firstActive?.endTime || prev.availability.endHour,
+          startHour: schedule[0]?.startTime || prev.availability.startHour,
+          endHour: schedule[0]?.endTime || prev.availability.endHour,
         },
       }));
       setActiveBannerAlert('✅ Weekly availability schedule updated successfully!');
       return true;
     } catch (err: any) {
       console.error('[AppContext] saveWeeklySchedule error:', err);
-      const serverMsg = err?.response?.data?.message || err?.message || 'Failed to update weekly schedule.';
-      setActiveBannerAlert(`❌ ${serverMsg}`);
-      return false;
-    }
-  };
-
-  /**
-   * Save per-date Morning/Afternoon/Evening slots: PUT /workers/availability/dates/{date}
-   */
-  const saveDateAvailability = async (
-    date: string,
-    slots: DateSlotWindow[],
-    serviceId?: string | null
-  ): Promise<boolean> => {
-    try {
-      const saved = await workerApiService.saveDateAvailability(date, slots, serviceId);
-      setDateAvailability((prev) => ({
-        ...prev,
-        [date]: saved || { date, serviceId: serviceId || null, timezone: 'Asia/Kolkata', isExplicitlyCleared: slots.length === 0, slots },
-      }));
-      setActiveBannerAlert('✅ Availability slots saved for ' + date);
-      return true;
-    } catch (err: any) {
-      console.error('[AppContext] saveDateAvailability error:', err);
-      const serverMsg = err?.response?.data?.message || err?.message || 'Failed to save availability slots.';
-      setActiveBannerAlert(`❌ ${serverMsg}`);
+      setActiveBannerAlert('❌ Failed to update weekly schedule.');
       return false;
     }
   };
@@ -2245,7 +2208,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         eligibility,
         refreshEligibility,
         weeklySchedule,
-        dateAvailability,
         availabilityError,
         slotsError,
         timeOffList,
@@ -2253,7 +2215,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         upcomingSchedule,
         fetchAvailabilityData,
         saveWeeklySchedule,
-        saveDateAvailability,
         addWorkerTimeOff,
         deleteWorkerTimeOff,
         fetchSchedules,
