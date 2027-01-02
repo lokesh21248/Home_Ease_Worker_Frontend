@@ -34,8 +34,6 @@ export default function TabsLayout() {
         }}
       />
 
-      <Tabs.Screen name="slots" options={{ href: null, title: 'Schedule' }} />
-
       <Tabs.Screen
         name="jobs"
         options={{

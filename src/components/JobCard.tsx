@@ -143,15 +143,17 @@ export const JobCard: React.FC<JobCardProps> = ({
 
           {(job.status === 'accepted' || job.status === 'travelling') && (
             <>
-              <View style={styles.btnWrapper}>
-                <Button
-                  title="Track & Navigate"
-                  variant="secondary"
-                  size="sm"
-                  onPress={onNavigate || onPress || (() => {})}
-                  icon={<Ionicons name="navigate" size={16} color={colors.textInverse} />}
-                />
-              </View>
+              {String(job.bookingType || '').trim().toUpperCase() !== 'SCHEDULED' ? (
+                <View style={styles.btnWrapper}>
+                  <Button
+                    title="Track & Navigate"
+                    variant="secondary"
+                    size="sm"
+                    onPress={onNavigate || onPress || (() => {})}
+                    icon={<Ionicons name="navigate" size={16} color={colors.textInverse} />}
+                  />
+                </View>
+              ) : null}
               <View style={styles.btnWrapper}>
                 <Button
                   title="View Details"

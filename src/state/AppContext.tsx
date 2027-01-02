@@ -388,6 +388,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           void workerTrackingLifecycle.stopTracking(bookingId, 'ARRIVED', false).catch(() => {});
         }
         const mappedRow = row ? mapBackendBookingToJob(row) : null;
+        const isScheduledActive =
+          activeJob.bookingType === 'SCHEDULED' ||
+          String(activeJob.bookingType || mappedRow?.bookingType || '').trim().toUpperCase() === 'SCHEDULED' ||
+          (!activeJob.bookingType && Boolean(activeJob.scheduledAt));
+        if (isScheduledActive && action.status === 'travelling') {
+          void workerTrackingLifecycle.stopTracking(resolveBookingUuid(activeJob.bookingId, activeJob.id), 'STOPPED', false);
+          return;
+        }
         const advanced: Job = {
           ...activeJob,
           ...(mappedRow
@@ -844,7 +852,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (restoredJob) {
           setActiveJob(restoredJob);
           await storageService.saveActiveJob(restoredJob);
-          if (restoredJob.status === 'travelling' && restoredJob.bookingType !== 'SCHEDULED') {
+          const restoredIsScheduled =
+            restoredJob.bookingType === 'SCHEDULED' ||
+            String(restoredJob.bookingType || '').trim().toUpperCase() === 'SCHEDULED' ||
+            (!restoredJob.bookingType && Boolean(restoredJob.scheduledAt));
+          if (restoredJob.status === 'travelling' && restoredJob.bookingType !== 'SCHEDULED' && !restoredIsScheduled) {
             const bId = resolveBookingUuid(restoredJob.bookingId, restoredJob.id);
             const custLat = (restoredJob as any)?.customerLat ?? restoredJob.location?.latitude;
             const custLng = (restoredJob as any)?.customerLng ?? restoredJob.location?.longitude;
@@ -853,7 +865,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const customerLoc = Number.isFinite(lat) && Number.isFinite(lng)
               ? { latitude: lat, longitude: lng }
               : undefined;
-            void workerTrackingLifecycle.startTravelTracking(bId, undefined, undefined, customerLoc);
+            void workerTrackingLifecycle.startTravelTracking(bId, undefined, undefined, customerLoc, restoredJob.bookingType);
+          } else if (restoredIsScheduled) {
+            const bId = resolveBookingUuid(restoredJob.bookingId, restoredJob.id);
+            void workerTrackingLifecycle.stopTracking(bId, 'STOPPED', false);
           }
         } else {
           setActiveJob(null);
@@ -981,13 +996,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchAllScheduleSlots().catch(() => {});
         return;
       }
-      if (statusRaw === 'CONFIRMED' || eventTypeRaw === 'SCHEDULED_BOOKING_CONFIRMED') {
+      const payloadBookingType = String(payload?.bookingType || '').trim().toUpperCase();
+      if (
+        statusRaw === 'CONFIRMED' ||
+        eventTypeRaw === 'SCHEDULED_BOOKING_CONFIRMED' ||
+        (payloadBookingType === 'SCHEDULED' && (statusRaw === 'ACCEPTED' || statusRaw === 'SCHEDULED'))
+      ) {
         alertFeedbackService.playJobAlertFeedback();
         const serviceLabel = payload?.serviceName || 'Scheduled Service';
         setActiveBannerAlert(`📅 Scheduled booking confirmed: ${serviceLabel}`);
         addNotification({
           title: '📅 Scheduled Booking Confirmed!',
-          body: `${serviceLabel} at ${payload?.customerAddress || 'Customer Location'}. Check your Slots tab.`,
+          body: `${serviceLabel} at ${payload?.customerAddress || 'Customer Location'}. Check your Schedule.`,
           type: 'job',
           jobId: payload?.bookingId,
         });
@@ -1951,7 +1971,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // travelling while an unawaited API call could fail (401/403/409/500) silently.
     // A customer then remained on STANDBY while the worker believed travel had started.
     // Scheduled bookings NEVER start live GPS tracking or ON_THE_WAY travel tracking sessions.
+    const isScheduledActiveJob =
+      activeJob.bookingType === 'SCHEDULED' ||
+      String(activeJob.bookingType || '').trim().toUpperCase() === 'SCHEDULED' ||
+      (!activeJob.bookingType && Boolean(activeJob.scheduledAt));
     if (newStatus === 'travelling' && activeJob.bookingType === 'SCHEDULED') {
+      throw new Error('Live travel tracking is disabled for scheduled bookings.');
+    }
+    if (newStatus === 'travelling' && isScheduledActiveJob) {
       throw new Error('Live travel tracking is disabled for scheduled bookings.');
     }
 
@@ -1982,7 +2009,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (newStatus === 'started') updatedTimeline.startedAt = nowTime;
     setActiveJob({ ...activeJob, status: newStatus, timeline: updatedTimeline });
 
-    if (newStatus === 'travelling' && activeJob.bookingType !== 'SCHEDULED') {
+    if (newStatus === 'travelling' && activeJob.bookingType !== 'SCHEDULED' && !isScheduledActiveJob) {
       // Server has accepted ON_THE_WAY. GPS can still be refused by Android permissions;
       // keep the real booking status and expose the GPS problem instead of pretending LIVE.
       const custLat = (activeJob as any)?.customerLat ?? activeJob.location?.latitude;
@@ -1993,7 +2020,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? { lat, lng }
         : undefined;
       try {
-        const gps = await workerTrackingLifecycle.startTravelTracking(bId, undefined, undefined, customerLoc);
+        const gps = await workerTrackingLifecycle.startTravelTracking(bId, undefined, undefined, customerLoc, activeJob.bookingType);
         if (gps.state === 'PERMISSION_DENIED' || gps.state === 'GPS_DISABLED' || gps.state === 'AUTH_REQUIRED') {
           setActiveBannerAlert(gps.message || 'GPS sharing is not active. Open Live Navigation to fix location access.');
         }

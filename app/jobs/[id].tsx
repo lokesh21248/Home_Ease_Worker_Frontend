@@ -14,7 +14,7 @@ import { Job } from '../../src/types';
 export default function JobDetailsRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const navigation = useAppNavigation() as any;
-  const { activeJob: appActive, jobRequests: appRequests, completedJobs: appCompleted } = useApp();
+  const { activeJob: appActive, jobRequests: appRequests, completedJobs: appCompleted, allScheduleSlots } = useApp();
   const { activeJob: storeActive, jobRequests: storeRequests, completedJobs: storeCompleted } = useWorkerStore();
 
   const allJobs = [
@@ -26,11 +26,26 @@ export default function JobDetailsRoute() {
     ...storeCompleted,
   ];
 
-  const inMemoryJob =
-    allJobs.find((j) => j.id === id || j.bookingId === id || j.jobId === id) ||
-    appActive ||
-    storeActive ||
-    null;
+  const matchedSlot = id ? (allScheduleSlots || []).find((s) => s.bookingId === id) : undefined;
+  const slotJob: Job | null = matchedSlot
+    ? mapBackendBookingToJob({
+        bookingId: matchedSlot.bookingId,
+        serviceName: matchedSlot.serviceName,
+        customerName: matchedSlot.customerName,
+        customerPhone: matchedSlot.customerPhone,
+        customerAddress: matchedSlot.address,
+        scheduledAt: matchedSlot.scheduledAt,
+        confirmedDurationMinutes: matchedSlot.confirmedDurationMinutes ?? matchedSlot.slotDurationMins ?? 60,
+        totalAmount: matchedSlot.workerPayout ?? 0,
+        workerPayout: matchedSlot.workerPayout,
+        status: matchedSlot.status || 'CONFIRMED',
+        bookingType: 'SCHEDULED',
+      })
+    : null;
+
+  const inMemoryJob = id
+    ? allJobs.find((j) => j.id === id || j.bookingId === id || j.jobId === id) || slotJob || null
+    : appActive || storeActive || null;
 
   const [job, setJob] = useState<Job | null>(inMemoryJob);
   const [loading, setLoading] = useState<boolean>(!inMemoryJob && !!id);

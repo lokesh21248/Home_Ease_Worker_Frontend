@@ -42,3 +42,13 @@ test('AppContext wires per-date availability state and AvailabilitySetupScreen c
   assert.match(slots, /saveDateAvailability\(/);
   assert.match(slots, /scheduledDateKey\(slot\.scheduledAt\)/);
 });
+
+test('SlotsScreen is registered as a root Stack route (/slots) rather than a hidden href:null tab', () => {
+  assert.ok(fs.existsSync(path.join(ROOT, 'app/slots.tsx')), 'app/slots.tsx must exist');
+  assert.ok(!fs.existsSync(path.join(ROOT, 'app/(tabs)/slots.tsx')), 'hidden app/(tabs)/slots.tsx must be removed');
+  assert.match(readRel('app/_layout.tsx'), /<Stack\.Screen name="slots"/);
+  assert.doesNotMatch(readRel('app/(tabs)/_layout.tsx'), /name="slots"/);
+  const nav = readRel('src/navigation/useAppNavigation.ts');
+  assert.match(nav, /router\.push\('\/slots'\)/);
+  assert.doesNotMatch(nav, /\/\(tabs\)\/slots/);
+});

@@ -22,6 +22,7 @@ import { SecondaryButton } from '../../components/SecondaryButton';
 import { useApp } from '../../state/AppContext';
 import { openTurnByTurnNavigation, safeGoBack } from '../../utils/navigationHelper';
 import { resolveBookingUuid } from '../../utils/uuid';
+import { mapBackendBookingToJob, isScheduledBooking } from '../../utils/bookingMapper';
 import { workerApiService } from '../../api/workerApiService';
 import {
   computeExpectedCompletionAt,
@@ -32,13 +33,22 @@ import {
 type Props = NativeStackScreenProps<RootStackParamList, 'JobDetails'>;
 
 export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { job } = route.params;
-  const { acceptJob, rejectJob } = useApp();
+  const { job: initialJob } = route.params;
+  const { acceptJob, rejectJob, setActiveJobDirectly } = useApp();
   const [liveBooking, setLiveBooking] = useState<any>(null);
   const [isAccepting, setIsAccepting] = useState(false);
 
+  const job = liveBooking
+    ? {
+        ...initialJob,
+        ...mapBackendBookingToJob(liveBooking),
+        bookingType: initialJob.bookingType || mapBackendBookingToJob(liveBooking).bookingType,
+      }
+    : initialJob;
+  const scheduledJob = isScheduledBooking(job);
+
   useEffect(() => {
-    const bookingUuid = resolveBookingUuid(job.bookingId, job.id);
+    const bookingUuid = resolveBookingUuid(initialJob.bookingId, initialJob.id);
     workerApiService
       .getBookingDetails(bookingUuid)
       .then((res: any) => {
@@ -47,7 +57,7 @@ export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
         }
       })
       .catch(() => {});
-  }, [job]);
+  }, [initialJob]);
 
   const handleAccept = async () => {
     if (isAccepting) return;
@@ -297,7 +307,7 @@ export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
               icon={<Ionicons name="navigate-circle-outline" size={18} color="#FFFFFF" />}
               style={{ flex: 1.2 }}
             />
-            {job.bookingType !== 'SCHEDULED' ? (
+            {job.bookingType !== 'SCHEDULED' && !scheduledJob ? (
               <SecondaryButton
                 title="In-App View"
                 size="md"
@@ -353,14 +363,36 @@ export const JobDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
 
       {/* Action Footer */}
       <View style={styles.footer}>
-        {job.bookingType === 'SCHEDULED' ? (
-          <SecondaryButton
-            title="Back to Scheduled Bookings"
-            size="lg"
-            fullWidth
-            onPress={() => safeGoBack(navigation, 'MainTabs', { screen: 'JobsTab' })}
-            icon={<Ionicons name="calendar-outline" size={18} color={colors.primary} />}
-          />
+        {job.bookingType === 'SCHEDULED' || scheduledJob ? (
+          <View style={{ gap: 10, width: '100%' }}>
+            {['accepted', 'arrived', 'started'].includes(job.status) ? (
+              <PrimaryButton
+                title={
+                  job.status === 'arrived'
+                    ? 'Verify PIN & Start Service'
+                    : job.status === 'started'
+                    ? 'Continue Active Service'
+                    : 'Manage Scheduled Appointment'
+                }
+                size="lg"
+                fullWidth
+                onPress={() => {
+                  const bookingId = resolveBookingUuid(job.bookingId, job.id);
+                  const target = { ...job, bookingId, bookingType: 'SCHEDULED' as const };
+                  setActiveJobDirectly(target);
+                  navigation.navigate('ActiveJob', { job: target, bookingId });
+                }}
+                icon={<Ionicons name="checkmark-circle-outline" size={18} color="#FFFFFF" />}
+              />
+            ) : null}
+            <SecondaryButton
+              title="Back to Scheduled Bookings"
+              size="lg"
+              fullWidth
+              onPress={() => safeGoBack(navigation, 'MainTabs', { screen: 'JobsTab' })}
+              icon={<Ionicons name="calendar-outline" size={18} color={colors.primary} />}
+            />
+          </View>
         ) : job.status === 'requested' ? (
           <View style={styles.btnRow}>
             <SecondaryButton

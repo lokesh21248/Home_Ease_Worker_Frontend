@@ -204,6 +204,7 @@ export const JobsTabScreen: React.FC = () => {
   };
 
   const handleNavigate = (item: Job) => {
+    if (isScheduled(item)) return;
     navigation.navigate('NavigationTracking', { job: item });
   };
 
@@ -302,9 +303,9 @@ export const JobsTabScreen: React.FC = () => {
           <BookingCard
             job={item}
             onPress={() => handleJobPress(item)}
-            onAccept={item.bookingType === 'SCHEDULED' ? undefined : () => handleAccept(item)}
-            onReject={item.bookingType === 'SCHEDULED' ? undefined : () => handleReject(item)}
-            onNavigate={item.bookingType === 'SCHEDULED' ? undefined : () => handleNavigate(item)}
+            onAccept={item.bookingType === 'SCHEDULED' ? undefined : isScheduled(item) ? undefined : () => handleAccept(item)}
+            onReject={item.bookingType === 'SCHEDULED' ? undefined : isScheduled(item) ? undefined : () => handleReject(item)}
+            onNavigate={item.bookingType === 'SCHEDULED' ? undefined : isScheduled(item) ? undefined : () => handleNavigate(item)}
           />
         )}
         ListEmptyComponent={

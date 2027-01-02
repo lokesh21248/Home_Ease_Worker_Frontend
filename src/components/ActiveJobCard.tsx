@@ -30,10 +30,13 @@ export const ActiveJobCard: React.FC<ActiveJobCardProps> = ({
   const serviceName = job.serviceName || 'Home Service';
   const locationText = job.location?.address || job.location?.city || 'Customer Location';
   const payout = job.netPayout ?? job.price ?? 0;
+  const isScheduled =
+    job.bookingType === 'SCHEDULED' ||
+    String(job.bookingType || '').trim().toUpperCase() === 'SCHEDULED';
   const nextAction: Record<Job['status'], string> = {
     requested: 'View booking',
-    accepted: 'Start travelling',
-    travelling: 'Continue to customer',
+    accepted: isScheduled ? 'Manage appointment' : 'Start travelling',
+    travelling: isScheduled ? 'Manage appointment' : 'Continue to customer',
     arrived: 'Verify customer PIN',
     started: 'Continue service',
     completed: 'View completed job',

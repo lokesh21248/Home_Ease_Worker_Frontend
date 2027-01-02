@@ -6,6 +6,17 @@ import { computeExpectedCompletionAt, formatIstTime, formatReadableDuration } fr
  * into a typed Job object for AppContext.tsx and UI components.
  * Guarantees that job.id and job.bookingId are BOTH the real Booking UUID without dummy/mock fallbacks.
  */
+/** Canonical check for whether a booking/job is a SCHEDULED appointment (never runs live GPS tracking). */
+export function isScheduledBooking(
+  job?: { bookingType?: string | null; scheduledAt?: string | null } | null
+): boolean {
+  if (!job) return false;
+  const raw = String(job.bookingType || '').trim().toUpperCase();
+  if (raw === 'SCHEDULED') return true;
+  if (raw === 'INSTANT') return false;
+  return Boolean(job.scheduledAt);
+}
+
 /** Backend PaymentMode (COD / UPI / CARD / NET_BANKING) or an already-friendly label -> the app's wording. */
 export function normalizePaymentMode(raw: unknown): Job['paymentMode'] {
   const value = String(raw ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_');
@@ -72,9 +83,10 @@ export const mapBackendBookingToJob = (item: any): Job => {
     } catch {}
   }
 
+  const rawBookingType = String(item.bookingType || '').trim().toUpperCase();
   const bookingType: 'INSTANT' | 'SCHEDULED' =
-    item.bookingType === 'INSTANT' || item.bookingType === 'SCHEDULED'
-      ? item.bookingType
+    rawBookingType === 'INSTANT' || rawBookingType === 'SCHEDULED'
+      ? (rawBookingType as 'INSTANT' | 'SCHEDULED')
       : item.estimatedArrivalMinutes ? 'INSTANT' : 'SCHEDULED';
 
   const userLat = Number(

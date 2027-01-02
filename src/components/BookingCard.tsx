@@ -53,7 +53,9 @@ export const BookingCard: React.FC<BookingCardProps> = ({
 
   const badge = getStatusBadge();
 
-  const scheduled = job.bookingType === 'SCHEDULED';
+  const scheduled =
+    job.bookingType === 'SCHEDULED' ||
+    String(job.bookingType || '').trim().toUpperCase() === 'SCHEDULED';
   const amount = Number.isFinite(job.netPayout) ? '₹' + job.netPayout.toLocaleString('en-IN') : 'Not available';
   const duration = job.estimatedDuration;
   return (
@@ -71,7 +73,12 @@ export const BookingCard: React.FC<BookingCardProps> = ({
       {!!job.instructions && <Text style={styles.instructions} numberOfLines={2}>{job.instructions}</Text>}
       <View style={styles.locationRow}>
         <Ionicons name="location-outline" size={17} color={colors.textSecondary} />
-        <Text style={styles.addressText}>{job.location.address}{job.location.distanceKm != null ? ' · ' + job.location.distanceKm + ' km away' : ''}</Text>
+        <Text style={styles.addressText}>
+          {job.location.address}
+          {!scheduled && job.location.distanceKm != null && job.location.distanceKm > 0
+            ? ' · ' + job.location.distanceKm + ' km away'
+            : ''}
+        </Text>
       </View>
       <View style={styles.divider} />
       <View style={styles.payoutRow}>
@@ -79,16 +86,16 @@ export const BookingCard: React.FC<BookingCardProps> = ({
         <Text style={styles.payoutValue}>{isCompleted ? 'Payout' : 'Earn'} {amount}</Text>
         <Text style={styles.jobIdText}>{job.jobId}</Text>
       </View>
-      {isRequested && (onAccept || onReject) ? (
+      {isRequested && !scheduled && (onAccept || onReject) ? (
         <View style={styles.actionsRow}>
           {onReject ? <SecondaryButton title="Decline" size="sm" onPress={onReject} style={styles.actionBtn} /> : null}
-          {onAccept ? <PrimaryButton title={scheduled ? 'Accept Slot' : 'Accept Job'} size="sm" onPress={onAccept} style={styles.actionBtn} /> : null}
+          {onAccept ? <PrimaryButton title="Accept Job" size="sm" onPress={onAccept} style={styles.actionBtn} /> : null}
         </View>
       ) : null}
       {isActive ? (
         <View style={styles.actionsRow}>
-          {onNavigate ? <SecondaryButton title="Directions" size="sm" onPress={onNavigate} style={styles.actionBtn} /> : null}
-          <PrimaryButton title="View Job" size="sm" onPress={onPress} style={styles.actionBtn} />
+          {!scheduled && onNavigate ? <SecondaryButton title="Directions" size="sm" onPress={onNavigate} style={styles.actionBtn} /> : null}
+          <PrimaryButton title={scheduled ? 'View Appointment' : 'View Job'} size="sm" onPress={onPress} style={styles.actionBtn} />
         </View>
       ) : null}
     </TouchableOpacity>

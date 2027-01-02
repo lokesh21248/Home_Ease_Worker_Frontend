@@ -360,7 +360,11 @@ export const SlotsScreen: React.FC = () => {
     <SafeAreaView style={styles.container} edges={['top']}>
       <CustomHeader
         showBack
-        onBack={() => navigation.navigate('MainTabs', { screen: 'JobsTab' })}
+        onBack={() =>
+          navigation.canGoBack()
+            ? navigation.goBack()
+            : navigation.navigate('MainTabs', { screen: 'JobsTab' })
+        }
         title="Schedule & Slots"
         subtitle={`${filteredSlots.length} slots for selected date`}
         rightAction={
